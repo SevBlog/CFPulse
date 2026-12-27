@@ -126,137 +126,64 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 
 ## 方式二：AI 智能部署（Muse / Codex 等）
 
-同类项目只给你一份脚本和一堆参数，部署、排错、更新全靠自己。CFPulse 从一开始就为 AI 智能体部署而设计：单文件源码、标准 KV 绑定、Secret 分离、部署说明结构化，Muse、Codex、Muse、Cursor 等能执行命令或调用 Cloudflare API 的 AI，都可以直接接管整个部署过程。
+云端一键部署工具是网页里填 Token 点按钮；AI 智能部署是同一套自动化交给 AI 执行：仓库内置部署脚本 [`scripts/ai-deploy.mjs`](scripts/ai-deploy.mjs)，AI 只需要运行一条命令，脚本自动完成创建 KV、写入 Secret、设置 Cron、绑定域名和部署验证。Muse、Codex、Muse、Cursor 等能执行命令的 AI 都可以。
 
-### 你先做两步
+### 你先做一步
 
-1. 按[方式一的权限表](#先创建-cloudflare-api-token)创建一个 Cloudflare API Token。
-2. 把 Token 和 Account ID 放进 AI 运行环境的变量里，不要发到聊天：
+按[方式一的权限表](#先创建-cloudflare-api-token)创建一个 Cloudflare API Token，注入 AI 运行环境（环境变量或工具的安全入口），不要发到聊天：
 
 ```bash
 export CLOUDFLARE_API_TOKEN="你的 Token"
-export CLOUDFLARE_ACCOUNT_ID="你的 Account ID"
 ```
 
-Account ID 在 Cloudflare 控制台打开任意 Zone 后，右侧栏 **API** 区域可见。AI 环境没有终端时，用该工具的安全入口或密钥管理功能注入同名变量。没有 Token，任何 AI 都部署不了，这是最常见的卡点。
+Account ID 不用填，脚本自动识别；Token 下有多个账号时，再补 `CLOUDFLARE_ACCOUNT_ID` 指定。没有 Token，任何 AI 都部署不了。
 
 ### 把这段话发给 AI
 
 ```text
-请部署 CFPulse：先克隆 https://github.com/lucas8864/CFPulse ，严格按 README「方式二：AI 智能部署」里的 AI 执行手册逐步执行，不要跳步，不要用 wrangler login（用环境变量 CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID 鉴权）。
-默认部署 Workers 版，我指定 Pages 时按手册的 Pages 分支执行。
-生成的 UUID 和管理口令写入本地文件 .cfpulse-credentials.txt（权限 600），不要打印到聊天；部署完成后只告诉我文件位置、访问域名和验证结果。
-更新已有项目时先备份，保留原 KV、UUID 和 Secret，不要覆盖已有域名和 DNS 记录。
-任一步失败就停下来，报告失败命令、原始报错和你判断的故障段，不要让我反复试错。
+请部署 CFPulse：克隆 https://github.com/lucas8864/CFPulse 后，在仓库根目录运行 node scripts/ai-deploy.mjs 。
+Token 已通过环境变量 CLOUDFLARE_API_TOKEN 提供，不要让我把 Token 发到聊天，也不要用 wrangler login。
+脚本输出的凭据文件位置和访问地址告诉我，UUID 和管理口令不要打印到聊天。
+脚本失败时，把原始报错和停在哪一步告诉我，不要反复重试。
 ```
 
-### AI 执行手册（Workers 版）
+### 脚本自动完成什么
 
-AI 按下面顺序执行，每步成功再走下一步。需要 Node.js 18 或更新版本，先运行 `node -v` 确认；版本太旧先升级，不要继续。
+- 验证 Token，自动识别 Cloudflare 账号
+- 随机生成项目名、UUID 和管理口令，凭据写入本地 `.cfpulse-credentials.txt`（权限 600）
+- 创建 KV 并绑定为 `KV`，UUID / ADMIN_SECRET 以 Secret 保存
+- Workers 版：上传源码、设置每 20 分钟 Cron、启用 workers.dev
+- Pages 版：创建项目、配置 Production/Preview 的 Secret 与 KV、Direct Upload 部署
+- 绑定自定义域名（Workers 用 Custom Domain 直接绑定，不用 Route）
+- 验证根路径 200、订阅可生成并报告节点数
+
+### 可选参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `--type pages` | 部署 Pages 版，默认 Workers 版 |
+| `--name my-cfpulse` | 指定项目名，默认随机生成 |
+| `--zone example.com` | 在该 Zone 下绑定随机子域 `项目名.example.com` |
+| `--domain node.example.com` | 绑定指定自定义域名 |
+| `--update --name 已有项目名` | 更新已有项目，保留原 KV、UUID 和 Secret |
+| `--latest` | 忽略仓库内源码，拉取 GitHub main 最新 `worker.js` |
+| `--check` | 只验证 Token 和账号，不部署 |
+
+例如部署 Workers 版并绑定域名：
 
 ```bash
-git clone https://github.com/lucas8864/CFPulse.git
-cd CFPulse
-npx wrangler whoami
+node scripts/ai-deploy.mjs --zone example.com
 ```
 
-`whoami` 必须能显示目标账号；失败说明 Token 或 Account ID 不对，停下来报告，不要改用 `wrangler login`。
-
-创建或复用 KV，拿到 Namespace ID（32 位十六进制，不是名称）：
-
-```bash
-npx wrangler kv namespace list
-npx wrangler kv namespace create cfpulse-kv
-```
-
-把返回的 `id` 写进根目录 `wrangler.toml` 的 `[[kv_namespaces]]` 段，替换 `<your-kv-namespace-id>`，绑定名保持 `KV`。Worker 名称冲突时改 `wrangler.toml` 顶部的 `name`。顶层字段 `name`、`main`、`compatibility_date`、`compatibility_flags`、`workers_dev` 必须在所有 `[表]` 之前，顺序不要动。
-
-绑定自定义域名时，在顶层字段区加一行（域名所在 Zone 必须在同一 Cloudflare 账号下）：
-
-```toml
-routes = [{ pattern = "node.example.com", custom_domain = true }]
-```
-
-不要用 Worker Route，不要手动加 AAAA `100::` 记录，Custom Domain 会自动处理 DNS 和证书。
-
-生成凭据并保存到本地文件，再部署和写入 Secret。`secret put` 用管道输入，避免交互式提问卡住 AI：
-
-```bash
-UUID=$(node -e "console.log(crypto.randomUUID())")
-ADMIN_SECRET=$(node -e "console.log(require('crypto').randomBytes(12).toString('base64url'))")
-printf 'UUID=%s\nADMIN_SECRET=%s\n' "$UUID" "$ADMIN_SECRET" > .cfpulse-credentials.txt
-chmod 600 .cfpulse-credentials.txt
-npx wrangler deploy
-printf %s "$UUID" | npx wrangler secret put UUID
-printf %s "$ADMIN_SECRET" | npx wrangler secret put ADMIN_SECRET
-npx wrangler deploy
-```
-
-顺序不能反：先部署创建 Worker，才能写入 Secret；写完 Secret 必须再部署一次才生效。Cron 已在 `wrangler.toml` 的 `[triggers]` 中，不需要单独设置。
-
-验证（只报告状态和数量，不打印凭据和订阅地址）：
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://你的域名/
-curl -s "https://你的域名/$UUID/sub" | base64 -d | grep -c '://'
-```
-
-根路径返回 200、订阅解码后节点数大于 0，才算部署完成。最后告诉用户：访问域名、凭据文件位置、节点数量；提醒用户保存凭据后删除该文件，并删除或缩短 API Token 有效期。
-
-### AI 执行手册（Pages 版）
-
-用户指定 Pages 时执行。Pages 没有 Cron，正式部署不需要 `preview_id`：
-
-```bash
-git clone https://github.com/lucas8864/CFPulse.git
-cd CFPulse
-mkdir -p cfpulse-pages/dist
-cp worker.js cfpulse-pages/dist/_worker.js
-cd cfpulse-pages
-```
-
-在 `cfpulse-pages` 目录写 `wrangler.toml`（KV ID 换成自己的，创建方法同 Workers 版）：
-
-```toml
-name = "cfpulse-pages"
-pages_build_output_dir = "./dist"
-compatibility_date = "2026-12-23"
-compatibility_flags = ["nodejs_compat"]
-
-[[kv_namespaces]]
-binding = "KV"
-id = "你的 KV Namespace ID"
-```
-
-生成凭据（同 Workers 版命令），然后创建项目、写 Secret、部署。项目已存在时跳过 `pages project create`：
-
-```bash
-npx wrangler pages project create cfpulse-pages --production-branch main
-printf %s "$UUID" | npx wrangler pages secret put UUID --project-name cfpulse-pages
-printf %s "$ADMIN_SECRET" | npx wrangler pages secret put ADMIN_SECRET --project-name cfpulse-pages
-npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
-```
-
-自定义域名在 Cloudflare 控制台 Pages 项目的 **Custom domains** 中绑定，或用 Cloudflare API 绑定；绑定后重新部署一次。验证方法同 Workers 版。
-
-### 常见卡点
-
-| 现象 | 故障段 | 处理 |
-| --- | --- | --- |
-| `whoami` 失败或 403 | Token 权限或 Account ID | 按方式一权限表重建 Token，确认 Account ID |
-| KV 报错 code 10042 | `wrangler.toml` 里填了 KV 名称 | 改填 32 位 Namespace ID |
-| `secret put` 卡住不动 | 交互式提问 | 用管道输入：`printf %s "$UUID" \| npx wrangler secret put UUID` |
-| 打开域名 1101 | 脚本异常或绑定缺失 | 查 Compatibility date、`nodejs_compat`、KV 绑定名、UUID Secret 和 Worker Logs |
-| 打开域名 522 | 域名没落到项目 | Workers 用 Custom Domain 直接绑定，不要用 Route 或手动 AAAA 记录 |
-| Node 报 `node:fs` 找不到 | Node 版本太旧 | 升级到 Node.js 18 或更新版本 |
+需要 Node.js 18 或更新版本。脚本失败会停在出错步骤并打印原始报错；常见原因：Token 权限不足、域名 Zone 不在同一账号、Node 版本太旧。
 
 安全边界：
 
-- API Token 只通过环境变量或 AI 工具的安全入口提供，不要粘贴到聊天、截图或公开仓库；部署完成后可删除 Token。
-- UUID 和管理口令只写本地凭据文件，用户保存后删除；完整订阅地址从面板复制，不要转发。
-- 让 AI 更新前先备份；AI 说“部署成功”后，自己打开域名确认面板和订阅可用。
+- API Token 只通过环境变量或 AI 工具的安全入口提供，不要粘贴到聊天、截图或公开仓库；部署完成后删除或缩短 Token 有效期。
+- UUID 和管理口令只在本地凭据文件里，保存后删除该文件；完整订阅地址从面板复制，不要转发。
+- AI 说“部署成功”后，自己打开访问地址确认面板和订阅可用。
 
-**别人给你脚本让你自己装，CFPulse 让 AI 替你装好、验好、维护好。这就是高度不同。**
+**云端工具点按钮，AI 一条命令。别人给你脚本让你自己装，CFPulse 让 AI 替你装好、验好、维护好。这就是高度不同。**
 
 ## 方式三：Cloudflare 页面部署 Workers
 
