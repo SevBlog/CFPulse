@@ -83,7 +83,35 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 API Token 只在本次部署请求中使用。部署完成后，如不再需要自动部署，建议在 Cloudflare 后台删除该 Token；不要把 Token 发到聊天、截图、Issue 或公开仓库。
 
-## 方式二：Cloudflare 页面部署 Workers
+## 方式二：AI 智能部署（Muse / Codex 等）
+
+同类项目只给你一份脚本和一堆参数，部署、排错、更新全靠自己。CFPulse 从一开始就为 AI 智能体部署而设计：单文件源码、标准 KV 绑定、Secret 分离、部署说明结构化，Muse、Codex、Muse、Cursor 等能执行命令或调用 Cloudflare API 的 AI，都可以直接接管整个部署过程。
+
+你只需要把下面这段话发给 AI：
+
+```text
+请阅读 https://github.com/lucas8864/CFPulse 的 README，把 CFPulse 部署到我的 Cloudflare 账号。
+要求：
+1. 默认部署 Workers 版；我指定 Pages 时再部署 Pages 版。
+2. 自动创建或复用 KV，绑定名固定为 KV；UUID 和 ADMIN_SECRET 用 Secret 保存，不要写进代码或配置文件。
+3. Workers 版设置每 20 分钟 Cron；我提供自定义域名时，用 Custom Domain 直接绑定，不要用 Worker Route。
+4. 更新已有项目时先备份当前源码和配置，保留原 KV、UUID 和 Secret，不要覆盖已有域名和 DNS 记录。
+5. 部署后验证：根路径能打开、面板能登录、订阅能生成且节点数量正常；验证结果只报告状态和数量，不要在聊天中打印 UUID、管理路径和完整订阅地址。
+6. 遇到 1101、522、KV 未绑定等问题，先定位故障段再修复，不要让我反复试错。
+Cloudflare API Token 我会通过安全入口或环境变量提供，不要让我把 Token、密码发到聊天里。
+```
+
+AI 会自己完成：读文档、选部署形态、创建 KV、写入 Secret、绑定域名、设置 Cron、部署上线、验证结果。部署后你只需要打开面板复制订阅地址。
+
+安全边界：
+
+- API Token 只通过 AI 工具的安全入口或本机环境变量提供，不要粘贴到聊天、截图或公开仓库；部署完成后可删除 Token。
+- UUID、管理路径和完整订阅地址不要让 AI 打印或转发，只从面板复制。
+- 让 AI 更新前先备份；AI 说“部署成功”后，自己打开域名确认面板和订阅可用。
+
+**别人给你脚本让你自己装，CFPulse 让 AI 替你装好、验好、维护好。这就是高度不同。**
+
+## 方式三：Cloudflare 页面部署 Workers
 
 仓库根目录就是 Workers 项目，不需要进入子目录。按下面顺序做，避免代码先上线但 KV、Secret 还没绑定的中间状态。
 
@@ -101,7 +129,7 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 8. 可选但推荐：进入 **Settings → Triggers → Cron Triggers**，添加 `*/20 * * * *`，定时预热优选池。
 9. 打开 Worker 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
 
-## 方式三：Cloudflare 页面部署 Pages
+## 方式四：Cloudflare 页面部署 Pages
 
 Pages 不需要单独源码目录，直接使用仓库根目录的 [`cfpulse-pages.zip`](cfpulse-pages.zip)。压缩包根目录只有一个 `_worker.js`，不要解压后重新打包，也不要把 `_worker.js` 放进子目录。
 
@@ -127,7 +155,7 @@ Pages 不需要单独源码目录，直接使用仓库根目录的 [`cfpulse-pag
 
 Pages 没有 Cron。默认订阅请求时会同步抓取优选源，因此首次更新可能比 Workers 版稍慢。
 
-## 方式四：命令行部署 Workers
+## 方式五：命令行部署 Workers
 
 需要 Node.js 和 Wrangler。仓库根目录已经包含 `worker.js` 与 Workers 版 `wrangler.toml`。
 
@@ -171,7 +199,7 @@ npx wrangler deploy
 
 更新代码不会自动删除 KV 配置和 Secret。
 
-## 方式五：命令行部署 Pages
+## 方式六：命令行部署 Pages
 
 Pages 命令行部署使用单独目录，避免与根目录 Workers 配置混在一起。正式部署不需要 `preview_id`，也不需要为 Preview 专门创建 KV。
 
@@ -228,34 +256,6 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ```
 
 也可以直接下载仓库根目录最新的 `cfpulse-pages.zip`，在 Cloudflare Pages 页面重新上传。
-
-## 方式六：AI 智能部署（Muse / Codex 等）
-
-同类项目只给你一份脚本和一堆参数，部署、排错、更新全靠自己。CFPulse 从一开始就为 AI 智能体部署而设计：单文件源码、标准 KV 绑定、Secret 分离、部署说明结构化，Muse、Codex、Muse、Cursor 等能执行命令或调用 Cloudflare API 的 AI，都可以直接接管整个部署过程。
-
-你只需要把下面这段话发给 AI：
-
-```text
-请阅读 https://github.com/lucas8864/CFPulse 的 README，把 CFPulse 部署到我的 Cloudflare 账号。
-要求：
-1. 默认部署 Workers 版；我指定 Pages 时再部署 Pages 版。
-2. 自动创建或复用 KV，绑定名固定为 KV；UUID 和 ADMIN_SECRET 用 Secret 保存，不要写进代码或配置文件。
-3. Workers 版设置每 20 分钟 Cron；我提供自定义域名时，用 Custom Domain 直接绑定，不要用 Worker Route。
-4. 更新已有项目时先备份当前源码和配置，保留原 KV、UUID 和 Secret，不要覆盖已有域名和 DNS 记录。
-5. 部署后验证：根路径能打开、面板能登录、订阅能生成且节点数量正常；验证结果只报告状态和数量，不要在聊天中打印 UUID、管理路径和完整订阅地址。
-6. 遇到 1101、522、KV 未绑定等问题，先定位故障段再修复，不要让我反复试错。
-Cloudflare API Token 我会通过安全入口或环境变量提供，不要让我把 Token、密码发到聊天里。
-```
-
-AI 会自己完成：读文档、选部署形态、创建 KV、写入 Secret、绑定域名、设置 Cron、部署上线、验证结果。部署后你只需要打开面板复制订阅地址。
-
-安全边界：
-
-- API Token 只通过 AI 工具的安全入口或本机环境变量提供，不要粘贴到聊天、截图或公开仓库；部署完成后可删除 Token。
-- UUID、管理路径和完整订阅地址不要让 AI 打印或转发，只从面板复制。
-- 让 AI 更新前先备份；AI 说“部署成功”后，自己打开域名确认面板和订阅可用。
-
-**别人给你脚本让你自己装，CFPulse 让 AI 替你装好、验好、维护好。这就是高度不同。**
 
 ## 首次使用
 
