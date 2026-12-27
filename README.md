@@ -21,14 +21,14 @@ CFPulse 是为 Cloudflare 打造的订阅管理面板：不用买服务器，不
 
 | 方式 | 适合谁 | Cron 预热 | 说明 |
 | --- | --- | --- | --- |
-| CFPulse Deployer 自动部署 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
+| 自动部署云端工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
 | Workers | 正式长期使用 | 有 | 仓库根目录就是 Workers 项目，推荐 |
 | Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
 | 命令行 | 熟悉 Wrangler | Workers 版有 | Workers、Pages 都可命令行部署和更新 |
 
 Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Secret 均为 `UUID` 与 `ADMIN_SECRET`。Pages 没有 Cron，默认订阅会在请求时同步抓取优选源；Workers 版每 20 分钟预热优选池。
 
-## 方式一：CFPulse Deployer 自动部署
+## 方式一：自动部署云端工具
 
 自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 
@@ -64,7 +64,7 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 6. 保存页面生成的 UUID 和管理口令，不要公开。
 7. 打开部署完成后的域名，进入管理面板复制订阅地址。
 
-Deployer 会自动处理：
+云端工具会自动处理：
 
 - 随机项目名和 UUID
 - KV 创建或复用，绑定名固定为 `KV`
@@ -77,24 +77,21 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 
 ## 方式二：Cloudflare 页面部署 Workers
 
-仓库根目录就是 Workers 项目，不需要进入子目录。
+仓库根目录就是 Workers 项目，不需要进入子目录。按下面顺序做，避免代码先上线但 KV、Secret 还没绑定的中间状态。
 
 1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)。
-2. 进入 **Workers & Pages → Create → Workers → Create Worker**。
-3. 输入 Worker 名称，点击 **Deploy**。
-4. 进入该 Worker，点击 **Edit code**。
-5. 删除默认代码，把本仓库根目录 [`worker.js`](worker.js) 全文粘贴进去，点击 **Deploy**。
-6. 进入 **Settings → Variables and Secrets**，添加：
-   - Secret `UUID`：必填，自己生成一个随机 UUID。
-   - Secret `ADMIN_SECRET`：可选，独立管理口令，至少 8 位，不能与 UUID 相同。
-7. 创建 KV：进入 **Storage & Databases → KV → Create namespace**。
-8. 回到 Worker，进入 **Settings → Bindings → Add → KV namespace**：
+2. 创建 KV：进入 **Storage & Databases → KV → Create namespace**，名称可填 `cfpulse-kv`。
+3. 进入 **Workers & Pages → Create → Workers → Create Worker**，输入 Worker 名称并点击 **Deploy**。
+4. 进入该 Worker 的 **Settings → Bindings → Add → KV namespace**：
    - Variable name：`KV`
    - KV namespace：选择刚创建的命名空间
-9. 重新部署 Worker。
-10. 可选：进入 **Settings → Domains & Routes → Add → Custom Domain**，绑定自己的域名。Workers 自定义域名应直接绑定到 Worker，不要用 Worker Route 代替。
-11. 可选但推荐：进入 **Settings → Triggers → Cron Triggers**，添加 `*/20 * * * *`，定时预热优选池。
-12. 打开 Worker 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
+5. 进入 **Settings → Variables and Secrets**，添加：
+   - Secret `UUID`：必填，自己生成一个随机 UUID。
+   - Secret `ADMIN_SECRET`：可选，独立管理口令，至少 8 位，不能与 UUID 相同。
+6. 点击 **Edit code**，删除默认代码，把本仓库根目录 [`worker.js`](worker.js) 全文粘贴进去，点击 **Deploy**。
+7. 可选：进入 **Settings → Domains & Routes → Add → Custom Domain**，把域名直接绑定到 Worker。不要用 Worker Route 代替 Custom Domain。
+8. 可选但推荐：进入 **Settings → Triggers → Cron Triggers**，添加 `*/20 * * * *`，定时预热优选池。
+9. 打开 Worker 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
 
 ## 方式三：Cloudflare 页面部署 Pages
 
@@ -113,9 +110,12 @@ Pages 不需要单独源码目录，直接使用仓库根目录的 [`cfpulse-pag
 8. 进入 **Settings → Variables and Secrets**，添加：
    - Secret `UUID`：必填。
    - Secret `ADMIN_SECRET`：可选，独立管理口令。
-9. 重新部署 Pages 项目，使 KV 和 Secret 生效。
-10. 可选：进入 **Custom domains → Set up a domain**，绑定自己的域名。
-11. 打开 Pages 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
+9. 进入 **Settings → Runtime**，确认：
+   - Compatibility date：`2026-12-23` 或更新日期
+   - Compatibility flags：包含 `nodejs_compat`
+10. 重新部署 Pages 项目，使 KV、Secret 和 Runtime 设置生效。Direct Upload 项目在 **Deployments** 中重新上传 `cfpulse-pages.zip`，或使用最新部署的 **Retry deployment**；只改设置不重新部署不会生效。
+11. 可选：进入 **Custom domains → Set up a domain**，绑定自己的域名。
+12. 打开 Pages 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
 
 Pages 没有 Cron。默认订阅请求时会同步抓取优选源，因此首次更新可能比 Workers 版稍慢。
 
@@ -127,10 +127,11 @@ Pages 没有 Cron。默认订阅请求时会同步抓取优选源，因此首次
 git clone https://github.com/lucas8864/CFPulse.git
 cd CFPulse
 npx wrangler login
+npx wrangler whoami
 npx wrangler kv namespace create cfpulse-kv
 ```
 
-把上一条命令返回的 KV `id` 填入根目录 `wrangler.toml`：
+根目录 `wrangler.toml` 已包含可用的兼容日期、`nodejs_compat`、Cron 和 KV 绑定段。把上一条命令返回的 KV `id` 替换到 `wrangler.toml` 中：
 
 ```toml
 [[kv_namespaces]]
@@ -138,13 +139,16 @@ binding = "KV"
 id = "你的 KV Namespace ID"
 ```
 
-然后设置 Secret 并部署：
+先部署一次创建 Worker，再设置 Secret，最后重新部署使 Secret 生效：
 
 ```bash
+npx wrangler deploy
 npx wrangler secret put UUID
 npx wrangler secret put ADMIN_SECRET
 npx wrangler deploy
 ```
+
+如果提示 Worker 名称已被占用，修改 `wrangler.toml` 顶部的 `name` 后重新部署。
 
 `ADMIN_SECRET` 可选；不需要时可以跳过。Workers 版 `wrangler.toml` 已包含每 20 分钟 Cron。
 
@@ -161,22 +165,34 @@ npx wrangler deploy
 
 ## 方式五：命令行部署 Pages
 
-Pages 命令行部署使用单独的临时目录，避免与根目录 Workers 配置混在一起。以下以 Windows `cmd` 为例，项目名和 KV ID 换成自己的。
+Pages 命令行部署使用单独目录，避免与根目录 Workers 配置混在一起。正式部署不需要 `preview_id`，也不需要为 Preview 专门创建 KV。
+
+### Windows
 
 ```bat
 git clone https://github.com/lucas8864/CFPulse.git
 cd CFPulse
-mkdir cfpulse-pages\dist
-copy worker.js cfpulse-pages\dist\_worker.js
+if not exist cfpulse-pages\dist mkdir cfpulse-pages\dist
+copy /Y worker.js cfpulse-pages\dist\_worker.js
 cd cfpulse-pages
 ```
 
-在 `cfpulse-pages` 目录新建 `wrangler.toml`：
+### Linux / macOS
+
+```bash
+git clone https://github.com/lucas8864/CFPulse.git
+cd CFPulse
+mkdir -p cfpulse-pages/dist
+cp worker.js cfpulse-pages/dist/_worker.js
+cd cfpulse-pages
+```
+
+在 `cfpulse-pages` 目录新建 `wrangler.toml`。KV ID 换成自己的；没有 KV 时先执行 `npx wrangler kv namespace create cfpulse-kv` 创建。
 
 ```toml
 name = "cfpulse-pages"
 pages_build_output_dir = "./dist"
-compatibility_date = "2026-12-27"
+compatibility_date = "2026-12-23"
 compatibility_flags = ["nodejs_compat"]
 
 [[kv_namespaces]]
@@ -184,21 +200,22 @@ binding = "KV"
 id = "你的 KV Namespace ID"
 ```
 
-正式部署不需要 `preview_id`。然后执行：
+首次部署：
 
-```bat
+```bash
 npx wrangler login
+npx wrangler whoami
 npx wrangler pages project create cfpulse-pages --production-branch main
 npx wrangler pages secret put UUID --project-name cfpulse-pages
 npx wrangler pages secret put ADMIN_SECRET --project-name cfpulse-pages
 npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ```
 
-如果 Pages 项目已经存在，不要重复执行 `pages project create`，直接更新 Secret 和部署。`ADMIN_SECRET` 可选。
+如果 Pages 项目已经存在，不要重复执行 `pages project create`。`ADMIN_SECRET` 可选；不需要时跳过对应命令。
 
-更新 Pages 版时，把最新 `worker.js` 重新复制为 `cfpulse-pages\dist\_worker.js`，再执行：
+更新 Pages 版：把最新 `worker.js` 重新复制为 `cfpulse-pages/dist/_worker.js`，然后执行：
 
-```bat
+```bash
 npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ```
 
@@ -215,19 +232,76 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 订阅地址默认隐藏为 `/<UUID>/sub`。不要公开订阅地址、管理地址和 UUID。
 
-## 功能
+## 面板功能一览
 
-- Workers / Pages 双部署形态，共用同一份源码
-- VLESS、Trojan、xhttp 多协议
-- Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 通用订阅
-- 多来源优选 IP / 域名汇聚、去重和地区配额
-- 标准模式与进阶模式
+**标准模式**适合日常使用，只保留常用设置：
+
+- 选择客户端并复制订阅
+- 地区、协议和节点数量
+- 优选订阅与自定义节点
+- 独立管理口令
+
+**进阶模式**展开完整控制：
+
 - ECH、TLS 分片、ProxyIP、SOCKS5 兜底
-- 独立管理口令与严格模式
-- 网络测试、延迟测试和系统状态
-- 配置保存在 KV，面板保存后生效
+- 优选源、兜底源和地区配额
+- 路径配置、出站签名
+- 高级控制、网络测试和系统状态
 
-## 可选环境变量
+## 部署后检查
+
+部署完成后按顺序检查，不要只看页面能不能打开：
+
+1. 打开部署域名，能看到登录入口。
+2. 输入 UUID 或独立管理口令，能进入面板。
+3. 保存一次配置，刷新后配置仍在，说明 KV 绑定正确。
+4. 复制订阅地址，在手机和电脑客户端中不连接节点直接更新订阅。
+5. 连接原生域名节点，打开网页和视频。
+6. 连接优选节点，再打开网页和视频。
+7. Workers 版在 **Settings → Triggers** 确认 Cron 为 `*/20 * * * *`。
+
+## 更新与回滚
+
+- **Workers**：拉取最新代码后执行 `npx wrangler deploy`。更新不会自动删除 KV 配置和 Secret。
+- **Pages 页面部署**：重新上传最新 `cfpulse-pages.zip`。
+- **Pages 命令行部署**：更新 `dist/_worker.js` 后重新执行 `pages deploy`。
+- **自动部署云端工具**：选择“更新已有项目”，UUID、ADMIN_SECRET、KV 留空表示保留原值。
+- 更新前建议备份当前 `worker.js`、`wrangler.toml` 和 KV 中的 `config`。
+- 更换 UUID 后，旧订阅、旧节点和旧管理入口会失效，必须重新导入订阅。
+
+## 常见问题
+
+### 打开域名显示 1101
+
+请求已经到达 Worker，但脚本执行异常。先检查 Compatibility date、`nodejs_compat`、KV 绑定名是否为 `KV`、`UUID` Secret 是否存在，再到 Worker 的 **Logs** 查看最新异常。
+
+### 打开域名显示 522
+
+请求没有正确落到 Worker。检查自定义域名是否直接绑定到目标 Worker / Pages 项目，DNS 是否指向正确项目；Workers 不要用 Route 代替 Custom Domain。
+
+### 能打开面板，但配置保存失败
+
+优先检查 KV 是否绑定、绑定名是否严格为 `KV`。Pages 修改绑定或 Secret 后必须重新部署才会生效。
+
+### UUID 无效
+
+确认输入的是部署时设置的 `UUID` Secret，不是项目名、KV ID 或管理口令。更换过 UUID 时，旧订阅和旧管理入口都会失效。
+
+### Pages 上传后打开是空白或 404
+
+确认上传的是仓库根目录 `cfpulse-pages.zip`，且压缩包根目录只有 `_worker.js`。不要把 `_worker.js` 放进子目录，也不要把整个仓库重新打包上传。
+
+### 订阅更新失败
+
+先分段判断：浏览器打开部署域名是否正常、客户端日志停在 DNS / TLS / HTTP 哪一段、连接节点后更新是否正常。浏览器正常但客户端在 TLS 握手阶段失败时，问题通常不在订阅内容本身，应换一个随机子域或 Pages / Workers 入口对照测试。
+
+### 订阅能更新，但节点不能连接
+
+先连接原生域名节点，再连接优选节点。原生正常、优选失败时检查优选 IP / 域名；两者都失败时检查 UUID、域名绑定、协议开关和客户端导入的订阅是否为最新版本。
+
+## 环境变量
+
+### 常用变量
 
 | 变量 | 说明 |
 | --- | --- |
@@ -237,14 +311,24 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 | `DOMAIN` | 可选，指定域名，不填自动使用访问域名 |
 | `SNI_DOMAIN` | 可选，节点 SNI / Host 域名，须已绑定当前项目 |
 | `BACKUP_DOMAIN` | 可选，备用域名 |
-| `WSPATH` | 可选，WebSocket 路径；不填使用固定根路径 |
-| `SUB_PATH` | 可选，公开订阅别名路径 |
-| `SUB_TOKEN` | 可选，开启后订阅需要 token 参数 |
+| `INCLUDE_BACKUP_DOMAIN` | 可选，设为 `0` 时不把备用域名加入订阅 |
 | `CFIP_COUNT` | 可选，优选节点上限，默认 999 |
 | `CFIP_URL` | 可选，汇聚模式 IP 列表 URL |
 | `GENERATOR_URL` / `SUB` | 可选，生成器模式域名 |
 | `PROXYIP` | 可选，预填 ProxyIP 列表 |
 | `SOCKS5` | 可选，SOCKS5 兜底地址 |
+
+### 高级变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `WSPATH` | 可选，WebSocket 路径；不填使用固定根路径 |
+| `SUB_PATH` | 可选，公开订阅别名路径 |
+| `SUB_TOKEN` | 可选，开启后订阅需要 token 参数 |
+| `XHTTPPATH` | 可选，xhttp 传输路径 |
+| `ALPN` | 可选，节点 ALPN；不填保持默认 |
+| `DOH_URL` | 可选，ECH 查询使用的 DoH 地址 |
+| `CONFIG_KV` | 可选，指定配置使用的 KV 绑定名；默认 `KV` |
 
 ## 安全提示
 
@@ -258,7 +342,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 - Workers 不支持出站 UDP；DNS 53 端口经 DoH 兜底，其他纯 UDP 应用可能失败。
 - xhttp 需要自定义域名，并需要在 Cloudflare 开启 gRPC（HTTP/2）。
-- Pages 没有 Cron；需要定时预热时优先使用 Workers 版或 CFPulse Deployer 的 Workers 部署。
+- Pages 没有 Cron；需要定时预热时优先使用 Workers 版或 自动部署云端工具的 Workers 部署。
 
 ## 相关链接
 

@@ -1,25 +1,31 @@
 name = "cfpulse"
 main = "worker.js"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-23"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
-# Plaintext variables (UUID should be a Secret instead, see README):
-#   npx wrangler secret put UUID
-[vars]
-# DOMAIN = "node.example.com"   # optional; defaults to the request host
-# SNI_DOMAIN = "new.example.com" # optional; node SNI/Host + native node hostname (must be bound to this Worker); panel/KV sniDomain wins
-# BACKUP_DOMAIN = "xxx.workers.dev" # optional; demoted backup node group
-# INCLUDE_BACKUP_DOMAIN = "0"   # optional; remove backup node group from subscription
-# WSPATH = "/your-path"  # optional; unset = fixed root "/" + ?ed=2048 (default)
-# SUB_PATH = "/<random>"  # optional public alias path; only works when panel enables public alias. Default subscription is hidden /<UUID>/sub
-# XHTTPPATH = "/xhttp"          # xhttp transport path (enable in panel)
-# CFIP_COUNT = "999"             # preferred-IP nodes in subscription, 0 = off
+# 部署前把下面的 id 换成你自己的 KV Namespace ID。
+# 创建 KV：npx wrangler kv namespace create cfpulse-kv
+[[kv_namespaces]]
+binding = "KV"
+id = "<your-kv-namespace-id>"
 
-# KV for admin config (create: npx wrangler kv namespace create KV)
-# [[kv_namespaces]]
-# binding = "KV"
-# id = "<your-kv-namespace-id>"
-
-# Cron prewarm: force-refresh preferred pool into KV every 20 min
-# so subscription updates answer from cache, never block on sources.
+# 每 20 分钟预热优选池。
 [triggers]
 crons = ["*/20 * * * *"]
+
+[observability]
+enabled = true
+
+# 可选变量。UUID、ADMIN_SECRET 请用 Secret，不要写在这里：
+#   npx wrangler secret put UUID
+#   npx wrangler secret put ADMIN_SECRET
+[vars]
+# DOMAIN = "node.example.com"
+# SNI_DOMAIN = "node.example.com"
+# BACKUP_DOMAIN = "xxx.workers.dev"
+# INCLUDE_BACKUP_DOMAIN = "0"
+# WSPATH = "/your-path"
+# SUB_PATH = "/<random>"
+# XHTTPPATH = "/xhttp"
+# CFIP_COUNT = "999"
