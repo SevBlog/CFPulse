@@ -6,12 +6,20 @@ compatibility_date = "2026-01-01"
 #   npx wrangler secret put UUID
 [vars]
 # DOMAIN = "node.example.com"   # optional; defaults to the request host
-WSPATH = "/"
+# SNI_DOMAIN = "new.example.com" # optional; node SNI/Host + native node hostname (must be bound to this Worker); panel/KV sniDomain wins
+# BACKUP_DOMAIN = "xxx.workers.dev" # optional; demoted backup node group
+# INCLUDE_BACKUP_DOMAIN = "0"   # optional; remove backup node group from subscription
+# WSPATH = "/your-path"  # optional; unset = fixed root "/" + ?ed=2048 (default)
 # SUB_PATH = "/<random>"  # optional public alias path; only works when panel enables public alias. Default subscription is hidden /<UUID>/sub
 # XHTTPPATH = "/xhttp"          # xhttp transport path (enable in panel)
-# CFIP_COUNT = "299"             # preferred-IP nodes in subscription, 0 = off
+# CFIP_COUNT = "999"             # preferred-IP nodes in subscription, 0 = off
 
 # KV for admin config (create: npx wrangler kv namespace create KV)
 # [[kv_namespaces]]
 # binding = "KV"
 # id = "<your-kv-namespace-id>"
+
+# Cron prewarm: force-refresh preferred pool into KV every 20 min
+# so subscription updates answer from cache, never block on sources.
+[triggers]
+crons = ["*/20 * * * *"]
