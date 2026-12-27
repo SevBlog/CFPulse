@@ -434,6 +434,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 ## 相关链接
 
+- CFPulse 源项目：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)（Fork 后请保留此链接，方便找回源项目与最新版本）
 - 云端一键部署工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
