@@ -17,9 +17,9 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 ## 方式一：CFPulse Deployer 自动部署
 
-自动部署项目：[lucas8864/CFPulse-deployer](https://github.com/lucas8864/CFPulse-deployer)
+自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 
-1. 打开已部署的 CFPulse Deployer 页面。
+1. 打开 [自动部署云端工具](https://cfpulse-deployer.pages.dev/)。
 2. 填入 Cloudflare API Token，点击加载账户。
 3. 选择账户和 Zone。
 4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。
@@ -226,7 +226,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ## 相关链接
 
 - CFPulse：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)
-- CFPulse Deployer：[github.com/lucas8864/CFPulse-deployer](https://github.com/lucas8864/CFPulse-deployer)
+- 自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
 ## 免责声明
