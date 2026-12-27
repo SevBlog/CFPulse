@@ -1,116 +1,232 @@
 # CFPulse
 
-**把订阅管理搬进 Cloudflare Worker。** CFPulse 是一个可直接部署在 Cloudflare Workers 上的订阅管理面板：不用服务器、不用容器、不用源站，部署一个 Worker，就能生成、管理和分发自己的节点订阅。
+**把订阅管理搬进 Cloudflare。** CFPulse 可部署在 Cloudflare Workers 或 Cloudflare Pages，不需要服务器、容器和源站。部署后即可通过管理面板生成、管理和分发自己的节点订阅。
 
 当前版本：**v1.1.0**
 
-## 为什么用 CFPulse
+## 部署方式怎么选
 
-- **零服务器部署**：全部运行在 Cloudflare Workers，免费额度即可起步；配置保存在 KV，面板里改完保存即生效。
-- **优选节点自动汇聚**：多来源优选 IP / 域名自动抓取、合并去重（保留延迟/速度指标）、按地区配额分配；官方段 IPv4:443 排在第三方中转之前：入选时先按上限 18% 预留跨地区最佳官方 IP，前排按平滑加权约 46% 为官方节点（不形成整段同类块），已验证/有测速指标的中转次之，无指标中转与优选域名降为后备，避免未验证配对打头；地区配额覆盖港、日、新等近地区（面板可选指定地区）；国内移动/电信/联通三网实测源（WeTest/CFYes/vvHan/麒麟等）作为普通优选源汇聚，节点别名统一为「随机优选（固定源）/官方优选（官方段随机，靠近进入地）/其他优选（兜底）|中文地区|机房|IP:端口」，地区/机房按真实落地标记（如香港|HKG、新加坡|SIN，无机房备注为其他|OTH）——这些源落地为境外机房，没有大陆落地，故不设「中国优选」分类（大陆境内落地是 Cloudflare China Network（京东云），需 Enterprise 订阅 + 每域名 ICP 备案 + 内容审核，优选 IP 不能替代）；也可以关闭优选，只用自己的域名节点。假中转清洗：已知证书错误/系统性失败 IP 直接拉黑；Cron 每轮用本站 SNI 对排名靠前的未验证中转做 TLS 证书实测，证书不覆盖本站域名或报 unrecognized_name 的中转会被剔出优选池并阻止再次入池，验证通过的中转排名加分；超时/无响应不误杀。订阅更新本身不做探测、不变慢。
-- **多协议一键下发**：VLESS、Trojan、xhttp 可同时启用，一份订阅同时生成多种节点，客户端按需选择。
-- **客户端格式**：Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 通用（v2rayNG / NekoRay / Shadowrocket 等共用），面板点选客户端即可复制对应订阅地址。
-- **订阅默认隐藏**：订阅地址为 `/<UUID>/sub`，公开路径默认关闭，避免节点信息被随意抓取。
-- **全息 HUD 面板**：深空黑底、青色发光边框、左侧导航、粒子星网与光标拖尾特效（可一键关闭），中文界面，手机端自适应。
+| 方式 | 适合谁 | Cron 预热 | 说明 |
+| --- | --- | --- | --- |
+| CFPulse Deployer 自动部署 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
+| Workers | 正式长期使用 | 有 | 仓库根目录就是 Workers 项目，推荐 |
+| Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
+| 命令行 | 熟悉 Wrangler | Workers 版有 | Workers、Pages 都可命令行部署和更新 |
 
-## 功能一览
+Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Secret 均为 `UUID` 与 `ADMIN_SECRET`。Pages 没有 Cron，默认订阅会在请求时同步抓取优选源；Workers 版每 20 分钟预热优选池。
 
-| 模块 | 说明 |
-| --- | --- |
-| 选择客户端 | 点选客户端，下方即显示该格式的订阅地址，一键复制 |
-| 系统状态 | Worker 地区、ProxyIP 可用数、ECH 状态、港 / 日 / 新节点实测数量、运行状态（变量总览在配置管理顶部） |
-| 延迟测试 | 在浏览器本地对下发节点逐个计时，按地区汇总最快 / 中位，帮你挑本地最快的节点 |
-| 配置管理 | 地区、协议、Trojan 密码、订阅名与刷新间隔 |
-| 优选订阅生成 | 汇聚（IP 列表 URL + 多源）/ 生成器（填生成器域名，调用 WorkerVless2sub 订阅器）/ 随机官方 / 关闭四种模式，切换即预览节点变化 |
-| 优选设置 | 原生地址 / 优选域名 / 优选 IP / 自定义优选开关，IPv4 / IPv6、移动 / 联通 / 电信、端口筛选 |
-| 高级控制 | API 管理、地区匹配、降级、仅 TLS 节点、优选开关（进阶模式显示） |
-| ProxyIP 中转 | 直连失败自动重试中转，地区就近匹配，SOCKS5 兜底，面板一键测可用性 |
-| ECH | 加密客户端握手唯一入口：ALPN（xhttp 固定 h2）与唯一 DoH（客户端 ECH / 服务端 ECH / UDP DNS 共用，默认 223.5.5.5）；动态模式客户端查询、静态模式 Worker 预取注入（仅 443），默认关闭 |
-| 网络测试 | Google、YouTube、Netflix、ChatGPT、Claude 等可达性与延迟一键检测 |
-| 路径配置 | 首页伪装、订阅 / WS 路径、公开别名开关 |
+## 方式一：CFPulse Deployer 自动部署
 
-面板分**标准模式**与**进阶模式**：标准只留客户端、系统状态、地区、运营商、节点上限与网络测试（编号 01–04），危险与高级项（Trojan 密码、xhttp、SNI/备用域名、家宽、管理口令严格模式、优选源、排除端口、重置、ECH、ProxyIP、高级控制、自定义、路径、出站签名）只在进阶模式显示（编号 01–12）；标准下若有高级项在运行，状态卡会短句提示。模式以服务端保存值为准，切换即单独保存，保存全部不会顺带改模式。`Ctrl+S` 随时保存。
+自动部署项目：[lucas8864/CFPulse-deployer](https://github.com/lucas8864/CFPulse-deployer)
 
-- 订阅地址默认掩码显示，一键复制订阅；点客户端只是预览，不改默认订阅格式。
-- `/api/nodes` 只返回统计（总数、地区分布含其他、池状态），不下发完整节点 URL；预览也只给地址/端口/名称。
-- 面板与登录页带 CSP 等安全头；独立管理口令只能经专用接口设置，通用保存不能改严格模式/口令哈希；签名订阅关→开会轮换密钥，旧链接失效。
-- 请求统一超时与错误提示（401 跳登录、403/429/5xx/断网/超时分开报），测试按钮可取消，旧响应不会覆盖新结果。
+1. 打开已部署的 CFPulse Deployer 页面。
+2. 填入 Cloudflare API Token，点击加载账户。
+3. 选择账户和 Zone。
+4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。
+5. 点击部署，等待日志显示部署完成。
+6. 保存页面生成的 UUID 和管理口令，不要公开。
+7. 打开部署完成后的域名，进入管理面板复制订阅地址。
 
-## 快速部署
+Deployer 会自动处理：
 
-## 版本选择
+- 随机项目名和 UUID
+- KV 创建或复用，绑定名固定为 `KV`
+- `UUID`、`ADMIN_SECRET` 使用 Secret 保存
+- Workers 的 `workers.dev`、Cron 和 Custom Domain 绑定
+- Pages 的 `_worker.js` 上传和自定义域名绑定
+- 部署日志与结果验证
 
-- **Workers 版**：[`workers/`](workers/) 目录，含 `worker.js`、Workers `wrangler.toml` 和部署说明，带每 20 分钟 Cron 预热，推荐正式使用。
-- **Pages 版**：[`pages/`](pages/) 目录，含 `dist/_worker.js`、Pages `wrangler.toml` 和部署说明，无 Cron，默认订阅请求内同步抓源；正式部署不需要 `preview_id`。
-- **自动部署**：使用 CFPulse Deployer Web 页面，输入 Cloudflare API Token 后自动创建项目、UUID、KV、Secret、Cron 和自定义域名。
+API Token 只在部署页面中使用，不要把 Token 发到聊天、Issue 或公开仓库。Token 权限要求以 CFPulse Deployer 仓库 README 为准。
 
-两个版本共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Secret 均为 `UUID` 与 `ADMIN_SECRET`。
+## 方式二：Cloudflare 页面部署 Workers
 
+仓库根目录就是 Workers 项目，不需要进入子目录。
 
-### 方式一：Cloudflare 控制台（推荐新手）
+1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)。
+2. 进入 **Workers & Pages → Create → Workers → Create Worker**。
+3. 输入 Worker 名称，点击 **Deploy**。
+4. 进入该 Worker，点击 **Edit code**。
+5. 删除默认代码，把本仓库根目录 [`worker.js`](worker.js) 全文粘贴进去，点击 **Deploy**。
+6. 进入 **Settings → Variables and Secrets**，添加：
+   - Secret `UUID`：必填，自己生成一个随机 UUID。
+   - Secret `ADMIN_SECRET`：可选，独立管理口令，至少 8 位，不能与 UUID 相同。
+7. 创建 KV：进入 **Storage & Databases → KV → Create namespace**。
+8. 回到 Worker，进入 **Settings → Bindings → Add → KV namespace**：
+   - Variable name：`KV`
+   - KV namespace：选择刚创建的命名空间
+9. 重新部署 Worker。
+10. 可选：进入 **Settings → Domains & Routes → Add → Custom Domain**，绑定自己的域名。Workers 自定义域名应直接绑定到 Worker，不要用 Worker Route 代替。
+11. 可选但推荐：进入 **Settings → Triggers → Cron Triggers**，添加 `*/20 * * * *`，定时预热优选池。
+12. 打开 Worker 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
 
-1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/) → **Workers & Pages** → **Create Worker**，起个名字后点 **Deploy**。
-2. 进入该 Worker → **Edit code**，删掉默认代码，把本仓库 `worker.js` 全文粘贴进去 → **Deploy**。
-3. **Settings → Variables and Secrets** 添加：
-   - Secret `UUID`（必填）：自己生成一个随机 UUID，它就是你的登录口令，不要泄露。
-   - Secret `TROJAN_PASSWORD`（可选）：不填则使用 UUID。
-4. 绑定 KV（保存面板配置必需）：**Storage & Databases → KV → Create namespace** 建一个命名空间；回到 Worker → **Settings → Bindings → Add → KV namespace**，变量名填 **`KV`**，选择刚建的命名空间 → 重新 **Deploy**。
-5. （推荐）**Settings → Domains & Routes** 绑定自己的自定义域名。
-6. 打开 `https://<你的域名>/`，在登录卡输入 UUID 口令回车，进入管理面板；选好地区与协议、保存，再到「选择客户端」复制订阅地址导入客户端即可。
-7. **独立管理口令（推荐）**：订阅正文含 UUID，拿到订阅的人理论上能进面板。在「配置管理」设独立管理口令（至少 8 位）后，首页输口令进入 `/admin`；未开严格模式前旧 UUID 入口照常可用，确认新口令能进后勾「严格模式」关闭旧入口，泄露的 UUID 就进不了面板。也可用 Secret `ADMIN_SECRET` 设置口令。忘了口令时在 Cloudflare 后台重设 `ADMIN_SECRET`，或把 KV `config` 里的 `adminStrict` 改为 `false` 恢复旧入口。
+## 方式三：Cloudflare 页面部署 Pages
 
-### 方式二：Wrangler 命令行
+Pages 不需要单独源码目录，直接使用仓库根目录的 [`cfpulse-pages.zip`](cfpulse-pages.zip)。压缩包根目录只有一个 `_worker.js`，不要解压后重新打包，也不要把 `_worker.js` 放进子目录。
+
+1. 下载本仓库根目录的 `cfpulse-pages.zip`。
+2. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)。
+3. 进入 **Workers & Pages → Create → Pages → Upload assets**。
+4. 输入 Pages 项目名称。
+5. 把 `cfpulse-pages.zip` 直接拖到上传区域，等待上传和部署完成。
+6. 创建 KV：进入 **Storage & Databases → KV → Create namespace**。
+7. 回到 Pages 项目，进入 **Settings → Bindings → Add → KV namespace**：
+   - Variable name：`KV`
+   - KV namespace：选择刚创建的命名空间
+   - Production 和 Preview 如都使用，分别绑定；正式部署不需要为了部署专门创建 Preview KV。
+8. 进入 **Settings → Variables and Secrets**，添加：
+   - Secret `UUID`：必填。
+   - Secret `ADMIN_SECRET`：可选，独立管理口令。
+9. 重新部署 Pages 项目，使 KV 和 Secret 生效。
+10. 可选：进入 **Custom domains → Set up a domain**，绑定自己的域名。
+11. 打开 Pages 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
+
+Pages 没有 Cron。默认订阅请求时会同步抓取优选源，因此首次更新可能比 Workers 版稍慢。
+
+## 方式四：命令行部署 Workers
+
+需要 Node.js 和 Wrangler。仓库根目录已经包含 `worker.js` 与 Workers 版 `wrangler.toml`。
 
 ```bash
 git clone https://github.com/lucas8864/CFPulse.git
 cd CFPulse
-npx wrangler kv namespace create KV
-# 把返回的 id 填进 wrangler.toml 的 [[kv_namespaces]] 并取消注释
+npx wrangler login
+npx wrangler kv namespace create cfpulse-kv
+```
+
+把上一条命令返回的 KV `id` 填入根目录 `wrangler.toml`：
+
+```toml
+[[kv_namespaces]]
+binding = "KV"
+id = "你的 KV Namespace ID"
+```
+
+然后设置 Secret 并部署：
+
+```bash
 npx wrangler secret put UUID
+npx wrangler secret put ADMIN_SECRET
 npx wrangler deploy
 ```
+
+`ADMIN_SECRET` 可选；不需要时可以跳过。Workers 版 `wrangler.toml` 已包含每 20 分钟 Cron。
+
+绑定自定义域名时，在 Cloudflare 控制台进入 Worker 的 **Settings → Domains & Routes → Add → Custom Domain**，把域名直接绑定到该 Worker。
+
+更新 Workers 版：
+
+```bash
+git pull
+npx wrangler deploy
+```
+
+更新代码不会自动删除 KV 配置和 Secret。
+
+## 方式五：命令行部署 Pages
+
+Pages 命令行部署使用单独的临时目录，避免与根目录 Workers 配置混在一起。以下以 Windows `cmd` 为例，项目名和 KV ID 换成自己的。
+
+```bat
+git clone https://github.com/lucas8864/CFPulse.git
+cd CFPulse
+mkdir cfpulse-pages\dist
+copy worker.js cfpulse-pages\dist\_worker.js
+cd cfpulse-pages
+```
+
+在 `cfpulse-pages` 目录新建 `wrangler.toml`：
+
+```toml
+name = "cfpulse-pages"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-12-27"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "你的 KV Namespace ID"
+```
+
+正式部署不需要 `preview_id`。然后执行：
+
+```bat
+npx wrangler login
+npx wrangler pages project create cfpulse-pages --production-branch main
+npx wrangler pages secret put UUID --project-name cfpulse-pages
+npx wrangler pages secret put ADMIN_SECRET --project-name cfpulse-pages
+npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
+```
+
+如果 Pages 项目已经存在，不要重复执行 `pages project create`，直接更新 Secret 和部署。`ADMIN_SECRET` 可选。
+
+更新 Pages 版时，把最新 `worker.js` 重新复制为 `cfpulse-pages\dist\_worker.js`，再执行：
+
+```bat
+npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
+```
+
+也可以直接下载仓库根目录最新的 `cfpulse-pages.zip`，在 Cloudflare Pages 页面重新上传。
+
+## 首次使用
+
+1. 打开部署域名。
+2. 输入 UUID，或输入独立管理口令进入 `/admin`。
+3. 在面板选择客户端、地区和协议。
+4. 保存配置。
+5. 在“选择客户端”区域复制订阅地址，导入对应客户端。
+6. 先测试原生域名节点，再测试优选节点，区分订阅问题和优选 IP 问题。
+
+订阅地址默认隐藏为 `/<UUID>/sub`。不要公开订阅地址、管理地址和 UUID。
+
+## 功能
+
+- Workers / Pages 双部署形态，共用同一份源码
+- VLESS、Trojan、xhttp 多协议
+- Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 通用订阅
+- 多来源优选 IP / 域名汇聚、去重和地区配额
+- 标准模式与进阶模式
+- ECH、TLS 分片、ProxyIP、SOCKS5 兜底
+- 独立管理口令与严格模式
+- 网络测试、延迟测试和系统状态
+- 配置保存在 KV，面板保存后生效
 
 ## 可选环境变量
 
 | 变量 | 说明 |
 | --- | --- |
 | `UUID` | 必填，登录口令与节点凭据，请用 Secret 保存 |
-| `TROJAN_PASSWORD` | 可选，Trojan 密码，不填用 UUID |
-| `ADMIN_SECRET` | 可选，独立管理口令（与 UUID 解耦），首页输口令进 `/admin`；也可在面板设置 |
-| `WSPATH` | 可选，WebSocket 路径；不设默认固定根路径 `/`（带 `?ed=2048`），设置则固定为该值 |
-| `SUB_PATH` | 可选，公开订阅别名路径（需在面板开启公开别名） |
-| `DOMAIN` | 可选，指定域名，不填自动用访问域名 |
-| `SNI_DOMAIN` | 可选，节点 SNI/Host 与原生节点域名（须已绑定本 Worker 的新域名）；设置后订阅全部非备用节点统一切到该域名，管理/订阅入口域名不变；留空用 `DOMAIN`/访问域名；面板字段「节点 SNI / Host 域名」，KV 优先于 env |
-| `BACKUP_DOMAIN` | 可选，备用域名（如 workers.dev 主机名）；备用节点组降级在前排（原生+官方 ECH+明文对照）之后，订阅也可经备用域名抓取；面板可改 |
-| `INCLUDE_BACKUP_DOMAIN` | 可选，`0`/`false`/`no`/`off` 时订阅完全不含备用域名节点组（备用域名仍可抓订阅）；面板可开关，默认开（降级） |
+| `ADMIN_SECRET` | 可选，独立管理口令，也可在面板设置 |
+| `TROJAN_PASSWORD` | 可选，Trojan 密码，不填使用 UUID |
+| `DOMAIN` | 可选，指定域名，不填自动使用访问域名 |
+| `SNI_DOMAIN` | 可选，节点 SNI / Host 域名，须已绑定当前项目 |
+| `BACKUP_DOMAIN` | 可选，备用域名 |
+| `WSPATH` | 可选，WebSocket 路径；不填使用固定根路径 |
+| `SUB_PATH` | 可选，公开订阅别名路径 |
+| `SUB_TOKEN` | 可选，开启后订阅需要 token 参数 |
+| `CFIP_COUNT` | 可选，优选节点上限，默认 999 |
+| `CFIP_URL` | 可选，汇聚模式 IP 列表 URL |
+| `GENERATOR_URL` / `SUB` | 可选，生成器模式域名 |
 | `PROXYIP` | 可选，预填 ProxyIP 列表 |
 | `SOCKS5` | 可选，SOCKS5 兜底地址 |
-| `SUB_TOKEN` | 可选，开启后订阅需带 token 参数 |
-| `ALPN` | 可选，分享链接 ALPN，默认留空 |
-| `XHTTPPATH` | 可选，xhttp 路径，默认 `/xhttp` |
-| `CFIP_COUNT` | 可选，优选节点上限，默认 999 |
-| `CFIP_URL` | 可选，汇聚模式的 IP 列表 URL |
-| `GENERATOR_URL` / `SUB` | 可选，生成器模式的生成器域名 |
-| `DOH_URL` / `CUSTOM_DNS` / `CUSTOMDNS` | 可选，UDP DNS 兜底 DoH |
-| `CONFIG_KV` | 可选，KV 绑定别名（与 `KV` 二选一） |
 
-## 使用提示
+## 安全提示
 
-- **先测原生域名节点，再测优选 IP**：原生节点是保底，优选 IP 的快慢取决于你的运营商和时段，在客户端测速后挑低延迟的用。
-- **ECH 默认开启、全节点注入**：ECH 是独立开关（无注入范围选项），开时每个 TLS 节点都带 ECH，不分端口与地址类型；动态模式写入编码形态 `ech=cloudflare-ech.com%2Bhttps%3A%2F%2F223.5.5.5%2Fdns-query`（与 cfnew 一致，字面量形态会被 v2rayN 导入时丢弃），静态模式由 Worker 预取注入，Clash/Surge/Sing-Box 写静态 ECHConfigList，Loon/Quantumult X 无 ECH 字段不注入。TLS 分享链接显式写 `insecure=0`、`fp=chrome` 且 ALPN 默认留空。chrome 指纹的 ClientHello 约 1.9KB 会切成 1440B 头段+尾段，明文形态下头段曾被路径扣下导致合包完不成；与全节点真 ECH 组合后头段放行（抓包验证）。ECH 与 safari 指纹组合有问题，不要这样配。非 443 端口 ECH 兼容性待实测。
-- **xhttp 需要自定义域名**，并在 Cloudflare 开启 gRPC（HTTP/2）；不确定的话先用 VLESS / Trojan over WebSocket。
-- **UDP 说明**：Workers 不支持出站 UDP，只有 DNS（53 端口）经 DoH 自动兜底；Clash/Mihomo 订阅如实写 `udp: false`，非 DNS 的 UDP 会被明确拒绝（客户端可立即回退 TCP），不会静默黑洞。游戏、语音通话等纯 UDP 应用不适用。
-- **TLS 分片默认开启**（进阶模式「出站签名」可关）：分享链接写 `fragment=100-200,10-20,tlshello`（长度,间隔,对象），Sing-Box 写 `tls.fragment`，Clash 格式写 `fragment-opts`。注意上游 Mihomo 本身不支持 ClientHello 分片、会忽略该字段，ClashFest/SlothClash 等分支才生效；Surge/Loon/Quantumult X 无分片概念。电脑端若用上游 Mihomo 且连接失败，改用 V2Ray/Sing-Box 格式订阅或在客户端本地开分片。
-- **WS 早数据（ed）默认开启**：节点路径固定为 `/?ed=2048`（CFBox 形态），首包随握手同批到达；面板可关闭。
-- **部署方式差异**：Wrangler 部署带每 20 分钟 Cron 预热优选池；控制台粘贴部署没有 Cron，可在 Worker 设置里手动添加 Cron Trigger `*/20 * * * *`。无 Cron 也不怕冷启动：订阅永不阻塞等优选源，池子冷/空/源全挂时先用内置优选域名 + 随机官方 IP 零子请求补满节点预算（响应头 `x-cfpulse-cold-fallback` 显示补了多少），同时后台刷新优选池，下一次更新即用真实池；KV 里的 last-good 池也会跨源列表变更救援。
-- **默认数据源与隐私**：默认优选源、默认生成器与预置 ProxyIP 均为第三方服务。汇聚模式会向优选源请求列表；生成器模式用占位域名与全零 UUID 请求生成器，不发送你的真实 UUID/域名；ProxyIP 只在直连失败重试时承载 TLS SNI 中转。不需要可在面板关闭优选、清空 ProxyIP 或改用自己的源。
-- **订阅更新失败先查**：订阅地址是否为面板复制的 `/<UUID>/sub`（公开 `/sub` 默认关闭）；设了 `SUB_TOKEN` 时地址需手动追加 token；客户端格式与所选客户端是否一致；先测原生域名节点区分订阅问题与优选 IP 问题。
-- **换 UUID**：在 Variables and Secrets 改 `UUID` Secret → 重新部署 → 用新口令进面板 → 重新复制订阅导入客户端；KV 中的面板配置保留。
-- **保管好 UUID**：订阅地址含 UUID，不要发给别人；设独立管理口令并开严格模式后，UUID 泄露也进不了面板，但仍可拉订阅用节点，怀疑泄露就换 UUID 并重新导入订阅。
+- UUID 同时出现在订阅地址中，拿到订阅的人可能进入面板。建议设置独立管理口令，确认能登录后开启严格模式。
+- UUID、管理地址、订阅地址、API Token 不要发到公开聊天、Issue 或仓库。
+- 怀疑 UUID 泄露时，立即更换 `UUID` Secret，重新部署并重新导入订阅。
+- 忘记独立管理口令时，可在 Cloudflare 后台重设 `ADMIN_SECRET`，或把 KV `config` 中的 `adminStrict` 改为 `false` 恢复旧入口。
+- 默认优选源、生成器和预置 ProxyIP 为第三方服务；不需要时可在面板关闭或替换。
+
+## 说明
+
+- Workers 不支持出站 UDP；DNS 53 端口经 DoH 兜底，其他纯 UDP 应用可能失败。
+- xhttp 需要自定义域名，并需要在 Cloudflare 开启 gRPC（HTTP/2）。
+- Pages 没有 Cron；需要定时预热时优先使用 Workers 版或 CFPulse Deployer 的 Workers 部署。
 
 ## 相关链接
 
-- 项目地址：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)
+- CFPulse：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)
+- CFPulse Deployer：[github.com/lucas8864/CFPulse-deployer](https://github.com/lucas8864/CFPulse-deployer)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
 ## 免责声明
