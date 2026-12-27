@@ -7,7 +7,7 @@ CFPulse 是为 Cloudflare 打造的订阅管理面板：不用买服务器，不
 它把优选节点汇聚、地区配额、多协议下发和多客户端订阅格式装进同一个面板。标准模式只留常用设置，新手打开就能用；进阶模式展开 ECH、ProxyIP、路径、出站签名等完整控制，想细调的人也有足够的空间。
 
 - **零服务器部署**：Workers / Pages 双形态，共用同一份源码，免费额度即可起步
-- **自动部署**：打开云端工具，填入 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名
+- **自动部署**：打开云端一键部署工具，填入 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名
 - **优选节点汇聚**：多来源优选 IP / 域名自动抓取、合并去重，按地区配额生成节点池
 - **多协议下发**：VLESS、Trojan、xhttp 可同时启用，一份订阅覆盖多种连接方式
 - **多客户端格式**：Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 通用格式一键复制
@@ -21,16 +21,16 @@ CFPulse 是为 Cloudflare 打造的订阅管理面板：不用买服务器，不
 
 | 方式 | 适合谁 | Cron 预热 | 说明 |
 | --- | --- | --- | --- |
-| 自动部署云端工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
+| 云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
 | Workers | 正式长期使用 | 有 | 仓库根目录就是 Workers 项目，推荐 |
 | Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
 | 命令行 | 熟悉 Wrangler | Workers 版有 | Workers、Pages 都可命令行部署和更新 |
 
 Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Secret 均为 `UUID` 与 `ADMIN_SECRET`。Pages 没有 Cron，默认订阅会在请求时同步抓取优选源；Workers 版每 20 分钟预热优选池。
 
-## 方式一：自动部署云端工具
+## 方式一：云端一键部署工具
 
-自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
+云端一键部署工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 
 ### 先创建 Cloudflare API Token
 
@@ -54,9 +54,9 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 创建完成后立即复制 Token。Token 只显示一次，不要发到聊天、截图、Issue 或公开仓库。
 
-### 使用云端工具部署
+### 使用一键部署工具
 
-1. 打开 [自动部署云端工具](https://cfpulse-deployer.pages.dev/)。
+1. 打开 [云端一键部署工具](https://cfpulse-deployer.pages.dev/)。
 2. 填入刚创建的 Cloudflare API Token，点击 **验证并加载账户**。
 3. 选择账户；需要自定义域名时再选择 Zone，不选 Zone 则使用 `workers.dev` 或 `pages.dev`。
 4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。更新已有项目时，UUID、ADMIN_SECRET、KV 留空表示保留原值。
@@ -64,7 +64,7 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 6. 保存页面生成的 UUID 和管理口令，不要公开。
 7. 打开部署完成后的域名，进入管理面板复制订阅地址。
 
-云端工具会自动处理：
+一键部署工具会自动处理：
 
 - 随机项目名和 UUID
 - KV 创建或复用，绑定名固定为 `KV`
@@ -265,7 +265,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 - **Workers**：拉取最新代码后执行 `npx wrangler deploy`。更新不会自动删除 KV 配置和 Secret。
 - **Pages 页面部署**：重新上传最新 `cfpulse-pages.zip`。
 - **Pages 命令行部署**：更新 `dist/_worker.js` 后重新执行 `pages deploy`。
-- **自动部署云端工具**：选择“更新已有项目”，UUID、ADMIN_SECRET、KV 留空表示保留原值。
+- **云端一键部署工具**：选择“更新已有项目”，UUID、ADMIN_SECRET、KV 留空表示保留原值。
 - 更新前建议备份当前 `worker.js`、`wrangler.toml` 和 KV 中的 `config`。
 - 更换 UUID 后，旧订阅、旧节点和旧管理入口会失效，必须重新导入订阅。
 
@@ -342,12 +342,12 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 - Workers 不支持出站 UDP；DNS 53 端口经 DoH 兜底，其他纯 UDP 应用可能失败。
 - xhttp 需要自定义域名，并需要在 Cloudflare 开启 gRPC（HTTP/2）。
-- Pages 没有 Cron；需要定时预热时优先使用 Workers 版或 自动部署云端工具的 Workers 部署。
+- Pages 没有 Cron；需要定时预热时优先使用 Workers 版或 云端一键部署工具的 Workers 部署。
 
 ## 相关链接
 
 - CFPulse：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)
-- 自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
+- 云端一键部署工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
 ## 参考与致谢
