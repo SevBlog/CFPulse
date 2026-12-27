@@ -1,6 +1,19 @@
 # CFPulse
 
-**把订阅管理搬进 Cloudflare。** CFPulse 可部署在 Cloudflare Workers 或 Cloudflare Pages，不需要服务器、容器和源站。部署后即可通过管理面板生成、管理和分发自己的节点订阅。
+**一个 Worker，搞定你的订阅管理。**
+
+CFPulse 是为 Cloudflare 打造的订阅管理面板：不用买服务器，不用维护容器，不用准备源站。部署到 Workers 或 Pages 后，打开面板就能生成、管理和分发自己的节点订阅，配置保存在 KV，改完保存即生效。
+
+它把优选节点汇聚、地区配额、多协议下发和多客户端订阅格式装进同一个面板。标准模式只留常用设置，新手打开就能用；进阶模式展开 ECH、ProxyIP、路径、出站签名等完整控制，想细调的人也有足够的空间。
+
+- **零服务器部署**：Workers / Pages 双形态，共用同一份源码，免费额度即可起步
+- **自动部署**：打开云端工具，填入 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名
+- **优选节点汇聚**：多来源优选 IP / 域名自动抓取、合并去重，按地区配额生成节点池
+- **多协议下发**：VLESS、Trojan、xhttp 可同时启用，一份订阅覆盖多种连接方式
+- **多客户端格式**：Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 通用格式一键复制
+- **隐藏订阅入口**：订阅地址默认使用 `/<UUID>/sub`，公开路径默认关闭
+- **独立管理口令**：管理入口可与 UUID 解耦，开启严格模式后，订阅泄露也不等于面板失守
+- **全息 HUD 面板**：中文界面、左侧导航、标准 / 进阶双模式，手机端自适应，特效可一键关闭
 
 当前版本：**v1.1.0**
 
@@ -228,6 +241,12 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 - CFPulse：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)
 - 自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
+
+## 参考与致谢
+
+CFPulse 的设计和迭代参考了 Cloudflare 生态中多个优秀项目的处理思路，包括 **cfnew、CFBox、[edgetunnel](https://github.com/cmliu/edgetunnel)、[CFPilot](https://github.com/xmwengxing/CFPilot)、CFNext** 等。感谢这些项目在订阅生成、优选节点、ECH、WebSocket 数据转发和管理面板方面提供的经验与启发。
+
+CFPulse 并非上述项目的简单复制，而是在对照其处理过程的基础上，结合自己的订阅管理、地区配额、双模式面板和 Workers / Pages 双部署形态重新实现。
 
 ## 免责声明
 
