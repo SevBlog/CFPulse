@@ -352,7 +352,14 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 ## 参考与致谢
 
-CFPulse 的设计和迭代参考了 Cloudflare 生态中多个优秀项目的处理思路，包括 **cfnew、CFBox、[edgetunnel](https://github.com/cmliu/edgetunnel)、[CFPilot](https://github.com/xmwengxing/CFPilot)、CFNext** 等。感谢这些项目在订阅生成、优选节点、ECH、WebSocket 数据转发和管理面板方面提供的经验与启发。
+CFPulse 的设计和迭代参考了 Cloudflare 生态中多个优秀项目的处理思路：
+
+- [cfnew](https://github.com/byJoey/cfnew)
+- [CFBox](https://github.com/PAICNI/CFBox)
+- [edgetunnel](https://github.com/cmliu/edgetunnel)
+- [CFPilot](https://github.com/xmwengxing/CFPilot)
+
+感谢这些项目在订阅生成、优选节点、ECH、WebSocket 数据转发和管理面板方面提供的经验与启发。
 
 CFPulse 并非上述项目的简单复制，而是在对照其处理过程的基础上，结合自己的订阅管理、地区配额、双模式面板和 Workers / Pages 双部署形态重新实现。
 
