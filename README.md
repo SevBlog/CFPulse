@@ -1,12 +1,52 @@
 # CFPulse
 
+![Version](https://img.shields.io/badge/version-v1.1.0-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
+[![GitHub stars](https://img.shields.io/github/stars/lucas8864/CFPulse?style=social)](https://github.com/lucas8864/CFPulse)
+
+**快速开始：** [云端一键部署](https://cfpulse-deployer.pages.dev/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
+
+<details>
+<summary>目录</summary>
+
+- [为什么选择 CFPulse](#为什么选择-cfpulse)
+- [使用场景](#使用场景)
+- [部署方式怎么选](#部署方式怎么选)
+- [方式一：云端一键部署工具](#方式一云端一键部署工具)
+- [方式二：AI 智能部署](#方式二ai-智能部署muse--codex-等)
+- [首次使用](#首次使用)
+- [面板功能一览](#面板功能一览)
+- [部署后检查](#部署后检查)
+- [更新与回滚](#更新与回滚)
+- [常见问题](#常见问题)
+- [环境变量](#环境变量)
+- [安全提示](#安全提示)
+
+</details>
+
 **CFPulse，目前 Cloudflare 订阅项目中的最优解。**
 
 一次部署，坐拥 Cloudflare 全球边缘网络；节点池、订阅中心、管理面板，全部归你。不买服务器，不租节点，不再受制于人。
 
-很多同类项目只解决“生成一条订阅”：节点从哪里来、地区怎么配、配置怎么改、订阅泄露怎么办、更新时要不要重装，往往还要靠用户自己拼。CFPulse 把这些环节一次做完——优选节点自动汇聚、地区配额智能编排、多协议统一输出、多客户端一键适配、配置云端保存、面板独立保护，部署后就是一套能长期使用的系统，而不是一个临时脚本。
+很多同类项目只解决“生成一条订阅”：节点从哪里来、地区怎么配、配置怎么改、订阅泄露怎么办、更新时要不要重装，往往还要靠用户自己拼。CFPulse 把这些环节一次做完——优选节点自动汇聚、地区配额智能编排、多协议统一输出、多客户端一键适配、配置云端保存、面板独立保护。Workers / Pages 双形态共用同一份源码，不用维护容器，不用准备源站；新手打开标准模式就能用，进阶用户展开完整控制，ECH、ProxyIP、路径、出站签名、优选源和地区策略全部可调。部署后就是一套能长期使用的系统，而不是一个临时脚本。
 
-不用买服务器，不用维护容器，不用准备源站。Workers / Pages 双形态共用同一份源码，云端一键部署自动创建项目、UUID、KV、Secret 和域名；新手打开标准模式就能用，进阶用户展开完整控制，ECH、ProxyIP、路径、出站签名、优选源和地区策略全部可调。
+## 使用场景
+
+- **手机 + 电脑多设备**：一套订阅同时喂给 v2rayNG、v2rayN、Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X，换设备不用重新找节点。
+- **节点失效不失联**：优选池自动汇聚、去重和补位，单个 IP 或域名失效时订阅里始终有备用节点。
+- **地区自己说了算**：亚太优先、北美欧洲次之、其他地区兜底，配额可调，不被默认节点列表绑死。
+- **长期免维护**：配置存 KV、Secret 独立保存，更新代码不丢配置；云端一键部署和 AI 智能部署都能替你完成更新与验证。
+- **订阅与面板分离**：隐藏订阅入口加独立管理口令，订阅泄露不等于面板失守。
+
+```mermaid
+flowchart LR
+    A[优选源汇聚] --> B[CFPulse 节点池<br/>地区配额 · 去重补位]
+    B --> C[多客户端订阅]
+    C --> D[手机 / 电脑 / 路由器]
+    E[管理面板<br/>标准 / 进阶双模式] --> B
+    F[云端一键部署 / AI 智能部署] --> E
+```
 
 ## 为什么选择 CFPulse
 
@@ -17,7 +57,7 @@
 | 订阅 | VLESS、Trojan、xhttp 多协议统一管理，Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 一键复制 |
 | 面板 | 中文 HUD 界面，标准 / 进阶双模式，左侧导航、手机自适应、配置保存即生效 |
 | 安全 | 隐藏订阅入口、独立管理口令、严格模式，订阅泄露不等于面板失守 |
-| 更新 | Deployer 每次部署自动读取 CFPulse GitHub 最新源码，更新项目不丢 KV 配置和 Secret |
+| 更新 | 云端一键部署工具每次部署自动读取 CFPulse GitHub 最新源码，更新项目不丢 KV 配置和 Secret |
 | 可控性 | 优选源、兜底源、ECH、ProxyIP、SOCKS5、路径、签名和高级控制都在面板内，不被默认参数绑死 |
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
@@ -28,11 +68,12 @@
 
 | 方式 | 适合谁 | Cron 预热 | 说明 |
 | --- | --- | --- | --- |
-| 云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
-| AI 智能部署 | 想让 AI 全程代劳 | Workers 版有 | 把仓库交给 Muse、Codex 等 AI 智能体，一句话完成部署、验证和故障排查 |
-| Workers | 正式长期使用 | 有 | 仓库根目录就是 Workers 项目，推荐 |
-| Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
-| 命令行 | 熟悉 Wrangler | Workers 版有 | Workers、Pages 都可命令行部署和更新 |
+| 方式一：云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
+| 方式二：AI 智能部署 | 想让 AI 全程代劳 | Workers 版有 | 把仓库交给 Muse、Codex 等 AI 智能体，一句话完成部署、验证和故障排查 |
+| 方式三：页面部署 Workers | 正式长期使用 | 有 | 在 Cloudflare 控制台粘贴 `worker.js`，仓库根目录就是 Workers 项目，推荐 |
+| 方式四：页面部署 Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
+| 方式五：命令行部署 Workers | 熟悉 Wrangler | 有 | 克隆仓库后用 Wrangler 部署和更新 |
+| 方式六：命令行部署 Pages | 熟悉 Wrangler 且要用 Pages | 无 | 单独目录放 `_worker.js`，用 Wrangler 部署和更新 |
 
 Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Secret 均为 `UUID` 与 `ADMIN_SECRET`。Pages 没有 Cron，默认订阅会在请求时同步抓取优选源；Workers 版每 20 分钟预热优选池。
 
@@ -86,6 +127,8 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 ## 方式二：AI 智能部署（Muse / Codex 等）
 
 同类项目只给你一份脚本和一堆参数，部署、排错、更新全靠自己。CFPulse 从一开始就为 AI 智能体部署而设计：单文件源码、标准 KV 绑定、Secret 分离、部署说明结构化，Muse、Codex、Muse、Cursor 等能执行命令或调用 Cloudflare API 的 AI，都可以直接接管整个部署过程。
+
+前置条件：AI 需要能执行命令或调用 Cloudflare API（如 Muse、Codex、Muse、Cursor 的智能体模式）；Cloudflare API Token 的权限范围与[方式一的权限表](#先创建-cloudflare-api-token)相同，通过安全入口或环境变量提供。
 
 你只需要把下面这段话发给 AI：
 
@@ -260,7 +303,9 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ## 首次使用
 
 1. 打开部署域名。
-2. 输入 UUID，或输入独立管理口令进入 `/admin`。
+2. 登录面板，二选一：
+   - 未设置独立管理口令时：在登录页输入部署时设置的 `UUID`。
+   - 已设置独立管理口令时：输入管理口令进入 `/admin`；确认可用后建议开启严格模式，关闭 UUID 登录入口。
 3. 在面板选择客户端、地区和协议。
 4. 保存配置。
 5. 在“选择客户端”区域复制订阅地址，导入对应客户端。
@@ -279,10 +324,10 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 **进阶模式**展开完整控制：
 
-- ECH、TLS 分片、ProxyIP、SOCKS5 兜底
-- 优选源、兜底源和地区配额
-- 路径配置、出站签名
-- 高级控制、网络测试和系统状态
+- 节点池：默认上限 999，亚太优先填满、北美欧洲中转不超过 25%、其他地区不超过 10%，空位由官方随机优选补满；汇聚源是主力，兜底源只在池子不够时才抓。
+- 连接形态：ECH 默认开启并注入全部 TLS 节点，TLS 分片按客户端与节点类别差异化下发，桌面端不带分片；ProxyIP 就近匹配，SOCKS5 兜底可选。
+- 优选源、兜底源、自定义优选域名和地区配额全部可调，保存即生效。
+- 路径配置、出站签名、高级控制、网络测试和系统状态一应俱全。
 
 ## 部署后检查
 
@@ -303,6 +348,13 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 - **Pages 命令行部署**：更新 `dist/_worker.js` 后重新执行 `pages deploy`。
 - **云端一键部署工具**：选择“更新已有项目”，UUID、ADMIN_SECRET、KV 留空表示保留原值。
 - 更新前建议备份当前 `worker.js`、`wrangler.toml` 和 KV 中的 `config`。
+
+回滚到上一版：
+
+1. Workers：把备份的旧版 `worker.js` 重新部署（`npx wrangler deploy` 或在控制台粘贴旧代码部署）；Pages：重新上传备份的旧版 `cfpulse-pages.zip` 或旧版 `_worker.js`。
+2. 如更新时改过面板配置，把备份的 KV `config` 写回；只回滚代码时不要动 KV 和 Secret。
+3. UUID 未更换时，旧订阅、旧节点和旧管理入口继续可用，不需要重新导入。
+4. 回滚后按“部署后检查”重新验证面板登录、订阅更新和节点连接。
 - 更换 UUID 后，旧订阅、旧节点和旧管理入口会失效，必须重新导入订阅。
 
 ## 常见问题
@@ -359,7 +411,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 | 变量 | 说明 |
 | --- | --- |
 | `WSPATH` | 可选，WebSocket 路径；不填使用固定根路径 |
-| `SUB_PATH` | 可选，公开订阅别名路径 |
+| `SUB_PATH` | 可选，公开订阅别名路径；设置后知道该路径的人都能拿到订阅，非必要不要设置 |
 | `SUB_TOKEN` | 可选，开启后订阅需要 token 参数 |
 | `XHTTPPATH` | 可选，xhttp 传输路径 |
 | `ALPN` | 可选，节点 ALPN；不填保持默认 |
@@ -382,7 +434,6 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 ## 相关链接
 
-- CFPulse：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)
 - 云端一键部署工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
@@ -390,14 +441,18 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 CFPulse 的设计和迭代参考了 Cloudflare 生态中多个优秀项目的处理思路：
 
-- [cfnew](https://github.com/byJoey/cfnew)
-- [CFBox](https://github.com/PAICNI/CFBox)
-- [edgetunnel](https://github.com/cmliu/edgetunnel)
-- [CFPilot](https://github.com/xmwengxing/CFPilot)
+- [cfnew](https://github.com/byJoey/cfnew)：订阅生成与优选节点处理思路。
+- [CFBox](https://github.com/PAICNI/CFBox)：请求内同步抓源、节点组装与管理面板形态。
+- [edgetunnel](https://github.com/cmliu/edgetunnel)：优选订阅生成器与多协议输出经验。
+- [CFPilot](https://github.com/xmwengxing/CFPilot)：优选测试与部署体验思路。
 
 感谢这些项目在订阅生成、优选节点、ECH、WebSocket 数据转发和管理面板方面提供的经验与启发。
 
 CFPulse 并非上述项目的简单复制，而是在对照其处理过程的基础上，结合自己的订阅管理、地区配额、双模式面板和 Workers / Pages 双部署形态重新实现。
+
+## License
+
+[MIT](LICENSE)
 
 ## 免责声明
 
