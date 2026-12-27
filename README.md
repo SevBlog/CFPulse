@@ -32,11 +32,35 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 自动部署云端工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
 
+### 先创建 Cloudflare API Token
+
+登录 [Cloudflare 控制台](https://dash.cloudflare.com/)，点击右上角头像，进入 **My Profile → API Tokens → Create Token → Create Custom Token**，按下面添加权限：
+
+| 类型 | 权限 | 用途 |
+| --- | --- | --- |
+| Account | Workers Scripts Edit | 创建、更新 Workers，写入 Secret，设置 Cron 和 Custom Domain |
+| Account | Workers KV Storage Edit | 创建或复用 KV，并绑定到项目 |
+| Account | Cloudflare Pages Edit | 创建、更新 Pages 项目，上传 `_worker.js`，写入 Secret 和绑定 |
+| Account | Account Settings Read | 读取账户信息和 `workers.dev` 子域 |
+| Zone | Workers Routes Edit | 绑定 Workers 自定义域名，迁移旧 Route |
+| Zone | DNS Edit | 创建 Pages 自定义域名所需的 DNS 记录，清理旧占位记录 |
+| Zone | Zone Read | 读取可绑定的 Zone |
+
+资源范围这样选：
+
+- **Account Resources**：选择要部署 CFPulse 的 Cloudflare 账号。
+- **Zone Resources**：选择要绑定自定义域名的 Zone；只使用 `workers.dev` / `pages.dev`、不绑自定义域名时，可以不添加 Zone 权限。
+- **TTL**：建议设置较短的有效期；部署完成后不再使用时，可在 Cloudflare 后台删除该 Token。
+
+创建完成后立即复制 Token。Token 只显示一次，不要发到聊天、截图、Issue 或公开仓库。
+
+### 使用云端工具部署
+
 1. 打开 [自动部署云端工具](https://cfpulse-deployer.pages.dev/)。
-2. 填入 Cloudflare API Token，点击加载账户。
-3. 选择账户和 Zone。
-4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。
-5. 点击部署，等待日志显示部署完成。
+2. 填入刚创建的 Cloudflare API Token，点击 **验证并加载账户**。
+3. 选择账户；需要自定义域名时再选择 Zone，不选 Zone 则使用 `workers.dev` 或 `pages.dev`。
+4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。更新已有项目时，UUID、ADMIN_SECRET、KV 留空表示保留原值。
+5. 点击 **开始部署**，等待日志显示部署完成。
 6. 保存页面生成的 UUID 和管理口令，不要公开。
 7. 打开部署完成后的域名，进入管理面板复制订阅地址。
 
@@ -49,7 +73,7 @@ Deployer 会自动处理：
 - Pages 的 `_worker.js` 上传和自定义域名绑定
 - 部署日志与结果验证
 
-API Token 只在部署页面中使用，不要把 Token 发到聊天、Issue 或公开仓库。Token 权限要求以 CFPulse Deployer 仓库 README 为准。
+API Token 只在本次部署请求中使用。部署完成后，如不再需要自动部署，建议在 Cloudflare 后台删除该 Token；不要把 Token 发到聊天、截图、Issue 或公开仓库。
 
 ## 方式二：Cloudflare 页面部署 Workers
 
