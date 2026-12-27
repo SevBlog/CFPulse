@@ -128,7 +128,20 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 
 云端一键部署工具是网页里填 Token 点按钮；AI 智能部署是同一套自动化交给 AI 执行：仓库内置部署脚本 [`scripts/ai-deploy.mjs`](scripts/ai-deploy.mjs)，AI 只需要运行一条命令，脚本自动完成创建 KV、写入 Secret、设置 Cron、绑定域名和部署验证。Muse、Codex、Muse、Cursor 等能执行命令的 AI 都可以。
 
-### 你先做一步
+### Muse 用户（新的 Muse 环境）
+
+在 Muse 里不用装任何东西，也不用设置环境变量。用户只做三步：
+
+1. 对 Muse 说一句话：
+
+   > 按 https://github.com/lucas8864/CFPulse 的 README，用 AI 智能部署把 CFPulse 部署到我的 Cloudflare 账号，Workers 版，绑定随机子域到我的域名，部署完验证并把访问地址和凭据给我。
+
+2. 按[方式一的权限表](#先创建-cloudflare-api-token)在 Cloudflare 控制台创建一个 API Token（右上角头像 → My Profile → API Tokens → Create Token → Create Custom Token），复制备用，只显示一次。
+3. Muse 弹出安全连接卡时，把 Token 粘进去提交。Token 进入 Muse 安全存储，不进聊天记录，Muse 本身看不到它的值。
+
+之后 Muse 自动完成验证 Token、识别账号、拉最新源码、创建 KV、生成 UUID 和管理口令、以 Secret 写入、设置 Cron、绑定 Custom Domain、验证根路径和订阅节点数，最后交付访问地址和凭据。中间弹出的授权确认点批准即可。以后更新直接说“更新 CFPulse 到最新版，保留原配置”，不用再建 Token。
+
+### Codex / Cursor 等本地 AI 用户
 
 按[方式一的权限表](#先创建-cloudflare-api-token)创建一个 Cloudflare API Token，注入 AI 运行环境（环境变量或工具的安全入口），不要发到聊天：
 
