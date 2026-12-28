@@ -5,7 +5,7 @@
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/lucas8864/CFPulse?style=social)](https://github.com/lucas8864/CFPulse)
 
-**快速开始：** [云端一键部署](https://cfpulse-deployer.pages.dev/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
+**快速开始：** [云端一键部署](https://cfdeployer.sigoan.eu.cc/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
 
 <details>
 <summary>目录</summary>
@@ -79,7 +79,7 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 ## 方式一：云端一键部署工具
 
-云端一键部署工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
+云端一键部署工具：[cfdeployer.sigoan.eu.cc](https://cfdeployer.sigoan.eu.cc/)
 
 ### 先创建 Cloudflare API Token
 
@@ -105,7 +105,7 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 ### 使用一键部署工具
 
-1. 打开 [云端一键部署工具](https://cfpulse-deployer.pages.dev/)。
+1. 打开 [云端一键部署工具](https://cfdeployer.sigoan.eu.cc/)。
 2. 填入刚创建的 Cloudflare API Token，点击 **验证并加载账户**。
 3. 选择账户；需要自定义域名时再选择 Zone，不选 Zone 则使用 `workers.dev` 或 `pages.dev`。
 4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。更新已有项目时，UUID、ADMIN_SECRET、KV 留空表示保留原值。
@@ -479,7 +479,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ## 相关链接
 
 - CFPulse 源项目：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)（Fork 后请保留此链接，方便找回源项目与最新版本）
-- 云端一键部署工具：[cfpulse-deployer.pages.dev](https://cfpulse-deployer.pages.dev/)
+- 云端一键部署工具：[cfdeployer.sigoan.eu.cc](https://cfdeployer.sigoan.eu.cc/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
 ## 参考与致谢
