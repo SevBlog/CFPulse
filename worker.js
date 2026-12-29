@@ -77,7 +77,7 @@ import { connect } from "cloudflare:sockets";
 
 // Single source of truth for the release shown on the login card,
 // admin panel, status API and response headers. Bump on release.
-const CFPULSE_VERSION = "v1.2.0";
+const CFPULSE_VERSION = "v1.3.0";
 
 const DEFAULT_CFIP_URL =
   "https://raw.githubusercontent.com/lucas8864/WorkerVless2sub/refs/heads/main/addressesapi.txt";
@@ -807,7 +807,7 @@ function subBodyFingerprint(cfg, clientParam, uaClient, fragForm) {
      "_configDegraded", "_configSource",
      "adminPassHash", "adminSecretEnv"].includes(k) ? undefined : v) +
     "|" + (clientParam || "") + "|" + (uaClient || "") + "|" +
-    fragForm + "|" + echCache.key + "@" + echCache.config;
+    fragForm + "|" + CFPULSE_VERSION + "|" + echCache.key + "@" + echCache.config;
 }
 async function subBodyKvKey(fingerprint) {
   return "subbody:" + (await sha256Hex(fingerprint)).slice(0, 32);
@@ -3480,15 +3480,22 @@ function clashFragmentLines(cfg, node) {
 // random official IPs, then the native node -- never empty.
 // Explicit ?client= formats keep the legacy builder and do
 // not affect this default path.
-async function buildCfboxSubscription(cfg, ctx) {
-  aliasSeq = {};
-  const c = { ...cfg,
-    echEnabled: true, echMode: "dynamic",
+function cfboxForcedCfg(cfg) {
+  return { ...cfg, echEnabled: true, echMode: "dynamic",
     echDomain: "cloudflare-ech.com",
     echClientDoh: "https://223.5.5.5/dns-query",
     fp: "chrome", alpn: "", tlsFragmentEnabled: false,
     wsEarlyData: true, wsPath: "/",
+    // Node set also CFBox-form (2026-12-29 client alignment):
+    // vless+ws+TLS only, no trojan/xhttp/non-TLS/backup-SNI
+    // clones mixed into explicit-format subscriptions.
+    enableVless: true, enableTrojan: false, enableXhttp: false,
+    dkby: true, includeBackupDomain: false,
     randomPathEnabled: false, chainEnabled: false };
+}
+async function buildCfboxSubscription(cfg, ctx) {
+  aliasSeq = {};
+  const c = cfboxForcedCfg(cfg);
   const cap = cfg.cfipCount == null ? Infinity : Math.max(1, cfg.cfipCount); // empty = all nodes
   const urls = [];
   if (cfg.preferredMode === "generator") urls.push(generatorApiUrl(cfg));
@@ -3753,6 +3760,8 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
   const paramClient = CLIENT_ALIASES[String(clientOverride || "").toLowerCase()];
   const client = (uaClient === "base64" ? uaClient : null) ||
     paramClient || uaClient || cfg.client;
+  if (["clash", "singbox", "surge", "qx", "loon"].includes(client))
+    cfg = cfboxForcedCfg(cfg);
   // Dynamic ECH (223 client DoH) needs no server-side config for
   // share links; only static mode / clash / surge use
   // the prefetched config. Skipping the fetch removes up to 3s of
@@ -3769,32 +3778,65 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
     raceTimeout(echFetch, 700),
   ]);
   if (client === "clash") {
-    const lines = ["proxies:"];
+    // CFBox-form complete profile (2026-12-29): header + DNS so
+    // Mihomo resolves ECH via 223/119 DoH itself; nodes udp:true,
+    // ws-opts CFBox exact form: path "/?ed=2048", no native
+    // max-early-data fields (2026-12-29 reverted: CFBox reference
+    // subscription carries only ?ed=2048 and works in Verge Rev;
+    // native fields added earlier that day did not fix Verge).
+    const lines = [
+      "mixed-port: 7890", "allow-lan: true", "mode: rule",
+      "log-level: info", "ipv6: true",
+      "external-controller: 127.0.0.1:9090",
+      "unified-delay: true", "tcp-concurrent: true",
+      "geodata-mode: true", "geo-auto-update: true",
+      "geo-update-interval: 24", "geox-url:",
+      '  geoip: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"',
+      '  geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"',
+      '  mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"',
+      '  asn: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb"',
+      "sniffer:", "  enable: true", "  force-dns-mapping: true",
+      "  parse-pure-ip: true", "  sniff:", "    HTTP:",
+      "      ports: [80, 8080-8880]", "      override-destination: true",
+      "    TLS:", "      ports: [443, 8443]",
+      "    QUIC:", "      ports: [443, 8443]",
+      "dns:", "  enable: true", "  listen: 0.0.0.0:1053",
+      "  ipv6: true", "  enhanced-mode: fake-ip",
+      "  fake-ip-range: 198.18.0.1/16", "  fake-ip-filter:",
+      '    - "*.lan"', '    - "+.local"',
+      '    - "+.market.xiaomi.com"', '    - "+.msftconnecttest.com"',
+      '    - "+.msftncsi.com"', '    - "localhost.ptlogin2.qq.com"',
+      '    - "+.srv.nintendo.net"', '    - "+.stun.playstation.net"',
+      '    - "+.xboxlive.com"', "  default-nameserver:",
+      "    - 223.5.5.5", "    - 119.29.29.29", "  nameserver:",
+      "    - https://223.5.5.5/dns-query",
+      "    - https://119.29.29.29/dns-query", "  fallback:",
+      "    - https://1.1.1.1/dns-query",
+      "    - https://8.8.8.8/dns-query", "  fallback-filter:",
+      "    geoip: true", "    geoip-code: CN", "    ipcidr:",
+      "      - 240.0.0.0/4", "", "proxies:"];
     for (const n of nodes) {
-      // CFPilot P0: mihomo rejects/ignores ECH combined with a uTLS
-      // client-fingerprint; emit exactly one -- ECH wins when active
-      // for this node, fingerprint only on plaintext-SNI nodes.
-      const echOn = echActive(cfg);
+      // ECH + client-fingerprint both emitted, CFBox form
+      // (pcap/subscription-confirmed 2026-12-29).
+      const echOn = cfg.echEnabled;
       lines.push("  - name: " + yamlStr(n.name),
         "    type: " + n.protocol,
         "    server: " + yamlStr(n.address),
         "    port: " + n.port);
       if (n.protocol === "trojan") lines.push("    password: " + yamlStr(cfg.trojanPassword || cfg.uuid));
       else lines.push("    uuid: " + yamlStr(cfg.uuid));
-      // udp:false is the honest advertisement (2026-12-25
-      // residual): Workers has no outbound UDP, only DNS/53 is
-      // answered via DoH. udp:true made Mihomo send QUIC/game
-      // UDP into a silent blackhole instead of falling back.
-      lines.push("    udp: false",
+      // udp:true per CFBox form (2026-12-29, Lain directed);
+      // Workers answers DNS/53 via DoH, other UDP falls back.
+      lines.push("    udp: true",
         "    network: " + (n.transport === "xhttp" ? "xhttp" : "ws"),
         "    tls: " + (CF_HTTPS_PORTS.has(n.port) ? "true" : "false"),
         ...(CF_HTTPS_PORTS.has(n.port) ? ["    servername: " + yamlStr(n.sni || nodeDomain(cfg)),
-        ...(cfg.fp && !echOn ? ["    client-fingerprint: " + cfg.fp] : []),
+        ...(cfg.fp ? ["    client-fingerprint: " + cfg.fp] : []),
         "    skip-cert-verify: false",
         n.transport === "xhttp" ? "    alpn: [h2]" : (cfg.alpn ? "    alpn: [" + cfg.alpn.split(",").join(", ") + "]" : "    # alpn omitted (empty)")] : []));
       if (echOn && CF_HTTPS_PORTS.has(n.port)) {
         lines.push("    ech-opts:", "      enable: true",
-          "      config: " + yamlStr(echCache.config));
+          "      query-server-name: " + yamlStr(cfg.echDomain));
       }
       if (CF_HTTPS_PORTS.has(n.port)) lines.push(...clashFragmentLines(cfg, n));
       if (n.transport === "xhttp") {
@@ -3810,16 +3852,112 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
             "        h-max-reusable-secs: " + yamlStr("1800-3000"),
             "        h-keep-alive-period: 0");
       } else {
-        lines.push("    ws-opts:", "      path: " + yamlStr(wsPathNoEd(cfg, n)),
-          ...(cfg.wsEarlyData ? ["      max-early-data: 2048",
-            "      early-data-header-name: Sec-WebSocket-Protocol"] : []),
+        lines.push("    ws-opts:",
+          "      path: " + yamlStr(wsSubPath(cfg, n)),
           "      headers:", "        Host: " + yamlStr(n.sni || nodeDomain(cfg)));
       }
     }
-    lines.push("proxy-groups:", "  - name: " + yamlStr("PROXY"),
-      "    type: select", "    proxies:");
-    for (const n of nodes) lines.push("      - " + yamlStr(n.name));
-    lines.push("rules:", "  - MATCH,PROXY", "");
+    // CFBox-form groups/rules/providers (2026-12-29): 14 select
+    // groups, Loyalsoldier rule-providers, 52 rules. Structure only;
+    // nodes/groups reference this instance's own node names.
+    const G = {
+      main: "🚀 节点选择", media: "🌍 国外媒体", bili: "📺 哔哩哔哩",
+      yt: "📹 油管视频", nf: "🎬 奈飞视频", tg: "📲 电报信息",
+      gg: "🌐 谷歌服务", ai: "🤖 OpenAI", ms: "Ⓜ️ 微软服务",
+      apple: "🍎 苹果服务", direct: "🎯 全球直连",
+      block: "🛑 全球拦截", purify: "🍃 应用净化", final: "🐟 漏网之鱼",
+    };
+    const names = nodes.map((n) => n.name);
+    const groupDefs = [
+      [G.main, [G.direct, ...names]],
+      [G.media, [G.main, G.direct, ...names]],
+      [G.bili, [G.direct, G.main, ...names]],
+      [G.yt, [G.main, G.direct, G.media, ...names]],
+      [G.nf, [G.main, G.direct, G.media, ...names]],
+      [G.tg, [G.main, G.direct, ...names]],
+      [G.gg, [G.main, G.direct, ...names]],
+      [G.ai, [G.main, G.direct, ...names]],
+      [G.ms, [G.direct, G.main, ...names]],
+      [G.apple, [G.direct, G.main, ...names]],
+      [G.direct, ["DIRECT"]],
+      [G.block, ["REJECT", "DIRECT"]],
+      [G.purify, ["REJECT", "DIRECT"]],
+      [G.final, [G.main, G.direct, ...names]],
+    ];
+    lines.push("proxy-groups:");
+    for (const [gname, members] of groupDefs) {
+      lines.push("  - name: " + yamlStr(gname), "    type: select", "    proxies:");
+      for (const m of members) lines.push("      - " + yamlStr(m));
+    }
+    const providers = [
+      ["reject", "domain"], ["icloud", "domain"], ["apple", "domain"],
+      ["google", "domain"], ["proxy", "domain"], ["direct", "domain"],
+      ["private", "domain"], ["gfw", "domain"], ["greatfire", "domain"],
+      ["tld-not-cn", "domain"], ["telegramcidr", "ipcidr"],
+      ["cncidr", "ipcidr"], ["lancidr", "ipcidr"],
+      ["applications", "classical"],
+    ];
+    lines.push("rule-providers:");
+    for (const [pname, behavior] of providers) {
+      lines.push("  " + pname + ":", "    type: http",
+        "    behavior: " + behavior,
+        "    url: " + yamlStr("https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/" + pname + ".txt"),
+        "    path: " + yamlStr("./rulesets/loyalsoldier/" + pname + ".txt"),
+        "    interval: 86400");
+    }
+    lines.push("rules:",
+      "  - DOMAIN-SUFFIX,acl4.ssr," + G.direct,
+      "  - DOMAIN-SUFFIX,local," + G.direct,
+      "  - DOMAIN,clash.razord.top," + G.direct,
+      "  - DOMAIN,yacd.haishan.me," + G.direct,
+      "  - DOMAIN,yacd.metacubex.one," + G.direct,
+      "  - DOMAIN,d.metacubex.one," + G.direct,
+      "  - DOMAIN-SUFFIX,googleapis.cn," + G.gg,
+      "  - DOMAIN-SUFFIX,gstatic.com," + G.gg,
+      "  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com," + G.gg,
+      "  - DOMAIN-SUFFIX,googlevideo.com," + G.yt,
+      "  - DOMAIN-SUFFIX,googleusercontent.com," + G.gg,
+      "  - DOMAIN-KEYWORD,youtube," + G.yt,
+      "  - DOMAIN-SUFFIX,youtube.com," + G.yt,
+      "  - DOMAIN-SUFFIX,youtu.be," + G.yt,
+      "  - DOMAIN-KEYWORD,netflix," + G.nf,
+      "  - DOMAIN-SUFFIX,nflxext.com," + G.nf,
+      "  - DOMAIN-SUFFIX,nflxso.net," + G.nf,
+      "  - DOMAIN-SUFFIX,nflxvideo.net," + G.nf,
+      "  - DOMAIN-SUFFIX,nflximg.com," + G.nf,
+      "  - DOMAIN-SUFFIX,nflximg.net," + G.nf,
+      "  - DOMAIN-SUFFIX,netflix.com," + G.nf,
+      "  - DOMAIN-SUFFIX,netflix.net," + G.nf,
+      "  - DOMAIN-SUFFIX,bilibili.com," + G.bili,
+      "  - DOMAIN-SUFFIX,bilivideo.com," + G.bili,
+      "  - DOMAIN-SUFFIX,hdslb.com," + G.bili,
+      "  - DOMAIN-KEYWORD,openai," + G.ai,
+      "  - DOMAIN-KEYWORD,chatgpt," + G.ai,
+      "  - DOMAIN-SUFFIX,openai.com," + G.ai,
+      "  - DOMAIN-SUFFIX,chatgpt.com," + G.ai,
+      "  - DOMAIN-SUFFIX,oaistatic.com," + G.ai,
+      "  - DOMAIN-SUFFIX,oaiusercontent.com," + G.ai,
+      "  - DOMAIN-SUFFIX,anthropic.com," + G.ai,
+      "  - DOMAIN-SUFFIX,claude.ai," + G.ai,
+      "  - DOMAIN-SUFFIX,perplexity.ai," + G.ai,
+      "  - DOMAIN-SUFFIX,gemini.google.com," + G.ai,
+      "  - RULE-SET,applications," + G.direct,
+      "  - RULE-SET,private," + G.direct,
+      "  - RULE-SET,reject," + G.block,
+      "  - RULE-SET,icloud," + G.apple,
+      "  - RULE-SET,apple," + G.apple,
+      "  - RULE-SET,google," + G.gg,
+      "  - RULE-SET,proxy," + G.main,
+      "  - RULE-SET,gfw," + G.main,
+      "  - RULE-SET,greatfire," + G.main,
+      "  - RULE-SET,tld-not-cn," + G.main,
+      "  - RULE-SET,direct," + G.direct,
+      "  - RULE-SET,lancidr," + G.direct + ",no-resolve",
+      "  - RULE-SET,cncidr," + G.direct + ",no-resolve",
+      "  - RULE-SET,telegramcidr," + G.tg + ",no-resolve",
+      "  - GEOIP,LAN," + G.direct + ",no-resolve",
+      "  - GEOIP,CN," + G.direct + ",no-resolve",
+      "  - MATCH," + G.final, "");
     return { body: lines.join("\n"), contentType: "text/yaml; charset=utf-8", nodeCount: nodes.length, fallbackCount: nodes.fallbackCount || 0, coldFallbackCount: nodes.coldFallbackCount || 0, quotaTopupCount: nodes.quotaTopupCount || 0 };
   }
   if (client === "singbox") {
@@ -3833,9 +3971,15 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
         server: n.address, server_port: n.port,
         tls: CF_HTTPS_PORTS.has(n.port)
           ? { enabled: true, server_name: n.sni || nodeDomain(cfg), insecure: false, ...(n.transport === "xhttp" ? { alpn: ["h2"] } : (cfg.alpn ? { alpn: cfg.alpn.split(",") } : {})),
-              ...(echActive(cfg) ? { ech: { enabled: true,
-                config: ["-----BEGIN ECH CONFIGS-----",
-                  echStaticConfig(cfg), "-----END ECH CONFIGS-----"] } } : {}),
+              // ECH always on (CFBox alignment): static config
+              // when prefetched; otherwise dynamic query
+              // (sing-box >=1.13 query_server_name) instead of
+              // fail-open plaintext SNI.
+              ...(cfg.echEnabled ? { ech: echActive(cfg)
+                ? { enabled: true,
+                    config: ["-----BEGIN ECH CONFIGS-----",
+                      echStaticConfig(cfg), "-----END ECH CONFIGS-----"] }
+                : { enabled: true, query_server_name: cfg.echDomain } } : {}),
               ...(cfg.fp ? { utls: { enabled: true, fingerprint: cfg.fp } } : {}),
               // fragment_fallback_delay: sing-box defaults to
               // 500ms when it cannot auto-detect the wait (e.g.
@@ -4113,7 +4257,9 @@ async function fetchHomeChainNodesInner() {
 }
 
 async function buildHomeChainSubscription(cfg, ctx) {
-  if (cfg.echEnabled) await raceTimeout(fetchEchConfig(cfg), 700);
+  // Front nodes CFBox-form like ordinary Clash (2026-12-29):
+  // dynamic ECH + fp chrome, no fragment, native early data.
+  cfg = cfboxForcedCfg(cfg);
   // CF front: existing subscription nodes, TLS 443 only, cap 20.
   // No TLS front = fail closed (503): never fall back to a
   // plaintext front or a direct 住宅协议 dial.
@@ -4159,7 +4305,7 @@ async function buildHomeChainSubscription(cfg, ctx) {
     "proxies:",
   ];
   // Front nodes: same shape as the ordinary Clash subscription
-  // (fixed root path + native early-data fields). ECH injected like
+  // (CFBox ws-opts: path "/?ed=2048", no native fields). ECH injected like
   // ordinary Clash nodes (ech-opts, fingerprint omitted then:
   // Mihomo ECH + client-fingerprint conflict).
   const usedNames = new Set([HOME_FRONT_GROUP, HOME_AUTO_GROUP,
@@ -4181,10 +4327,10 @@ async function buildHomeChainSubscription(cfg, ctx) {
       "    network: " + (n.transport === "xhttp" ? "xhttp" : "ws"),
       "    tls: true",
       "    servername: " + yamlStr(n.sni || nodeDomain(cfg)),
-      ...(cfg.fp && !echActive(cfg) ? ["    client-fingerprint: " + cfg.fp] : []),
+      ...(cfg.fp ? ["    client-fingerprint: " + cfg.fp] : []),
       "    skip-cert-verify: false",
-      ...(echActive(cfg) ? ["    ech-opts:", "      enable: true",
-        "      config: " + yamlStr(echStaticConfig(cfg))] : []),
+      ...(cfg.echEnabled ? ["    ech-opts:", "      enable: true",
+        "      query-server-name: " + yamlStr(cfg.echDomain)] : []),
       ...clashFragmentLines(cfg));
     if (n.transport === "xhttp") {
       lines.push("    alpn: [h2]",
@@ -4194,9 +4340,7 @@ async function buildHomeChainSubscription(cfg, ctx) {
         "      mode: " + yamlStr(cfg.xhttpMode));
     } else {
       lines.push("    ws-opts:",
-        "      path: " + yamlStr(wsPathNoEd(cfg, n)),
-        ...(cfg.wsEarlyData ? ["      max-early-data: 2048",
-          "      early-data-header-name: Sec-WebSocket-Protocol"] : []),
+        "      path: " + yamlStr(wsSubPath(cfg, n)),
         "      headers:",
         "        Host: " + yamlStr(n.sni || nodeDomain(cfg)));
     }
@@ -4931,7 +5075,8 @@ function clientHelloSni(data) {
 /* Unified outbound attempt planner (WS + xhttp share it so the
    two transports can never drift). With every line-A switch off
    the order is exactly the historical one:
-     auto:   direct -> [SOCKS5 if qj] -> ProxyIP (TLS only)
+     auto:   direct -> [SOCKS5 if qj] -> ProxyIP (443 TLS SNI /
+             80 plaintext HTTP Host routing)
      always: ProxyIP -> direct (last resort)
    Line-A precedence, all opt-in:
      chain profile (path id)  >  forced-SOCKS5 domain  >  normal
@@ -4947,6 +5092,26 @@ function makeAttemptPlanner(cfg, parsed, getReplay, ctx) {
   };
   const queueProxy = () => {
     if (proxyQueued || cfg.proxyIpMode === "off") return;
+    // Plain-HTTP port-80 targets (2026-12-29 log: Mihomo url-test
+    // dest cp.cloudflare.com:80, direct "Stream was cancelled" in
+    // 11ms, retries 0 -- CF-fronted :80 direct is refused at once
+    // and the 443-only gate left no fallback, so every node test
+    // timed out). A ProxyIP is a CF edge address: dialing it on
+    // port 80 and replaying the plaintext request lets the edge
+    // route by the Host header, exactly like SNI routing on 443.
+    // Only a complete HTTP request head qualifies (re-checked as
+    // chunks land, same as the ClientHello gate below); anything
+    // else on :80 keeps the old no-ProxyIP behaviour.
+    if (Number(parsed.port) === 80) {
+      const replay = getReplay();
+      if (!replay || isTlsClientHello(replay) ||
+          !replayLooksComplete(replay)) return;
+      proxyQueued = true;
+      for (const p of selectProxyIps(cfg, ctx).slice(0, 5)) {
+        attempts.push({ via: "proxyip:" + p.ip, host: p.ip, port: 80 });
+      }
+      return;
+    }
     // ProxyIP is an SNI relay to the CF edge: only 443 targets
     // can present a matching certificate. Non-443 TLS through
     // it wins the first-byte race with a wrong-cert ServerHello
@@ -5270,13 +5435,15 @@ function retryEligible(st) {
 // (re-checked as chunks arrive, since the hello may follow the
 // header in its own message).
 //
-// First-byte reroute window is 900ms (500ms tried 2026-12-25,
-// rolled back same day at Lain's direction): a complete
-// first flight with zero downstream bytes for 900ms is a hung
+// First-byte reroute window is 3500ms (CFBox-aligned;
+// 900ms killed silent-but-valid direct attempts during
+// Mihomo url-test, then serial ProxyIP retries blew the
+// client timeout): a complete first flight with zero
+// downstream bytes for 3500ms is a hung
 // egress, so switch route then; with no alternative the silent
 // connection is still accepted (never worse than waiting).
 // raceDial OFF: the old sequential loop, one attempt at a time,
-// 900ms first-byte decision each (silent complete-hello attempt
+// 3500ms first-byte decision each (silent complete-hello attempt
 // switches route then; with no alternative it is still accepted).
 // raceDial ON (default): staggered parallel attempts (one new
 // attempt every 120ms, max 3 concurrent), first downstream byte
@@ -5298,7 +5465,7 @@ function retryEligible(st) {
 // first downstream chunk in pumpDownstream (CFBox shape).
 // Resolves { up, first, firstRead, via }, null if the client went
 // away mid-dial, or throws the last attempt error.
-const FIRST_BYTE_MS = 900;
+const FIRST_BYTE_MS = 3500; // CFBox-aligned (was 900ms)
 // Fake-alive breaker + per-domain success memory (isolate-only).
 // host -> { via, failUntil: Map via->ts, okAt } ; bounded size.
 const domainMemory = new Map();
@@ -5343,6 +5510,8 @@ async function dialUpstream(cfg, parsed, session, opts) {
   // is a live array and queueFallback is idempotent, which the race
   // tick re-check relies on (TLS hello may arrive after the header).
   const attempts = opts.planner.attempts;
+  const onEv = opts.onEvent || (() => {});
+  const dialT0 = Date.now();
   const queueFallback = opts.planner.queueFallback;
   // Domain memory: remembered successful via first; vias in
   // breaker cooldown go last (never removed: sole attempt and
@@ -5395,6 +5564,9 @@ async function dialUpstream(cfg, parsed, session, opts) {
     mem.failUntil.set(via, Date.now() + 60000); };
 
   const startAttempt = async (attempt) => {
+    onEv("attempt_start", { via: attempt.via, ms: Date.now() - dialT0,
+      replayLen: session.replay ? session.replay.length : 0,
+      sni: clientHelloSni(session.replay) || null });
     // Line-A openAttempt covers direct / ProxyIP / SOCKS5 value /
     // HTTP CONNECT / chain profiles uniformly.
     const up = await openAttempt(attempt, parsed);
@@ -5415,13 +5587,22 @@ async function dialUpstream(cfg, parsed, session, opts) {
     try { up.socket.close(); } catch (e) {}
   };
   const firstByte = async (up) => {
-    if (up.leftover && up.leftover.length)
-      return { first: { done: false, value: up.leftover }, firstRead: null };
+    const fbT0 = Date.now();
+    const logFb = (first) => onEv("first_byte", { via: up.via,
+      ms: Date.now() - fbT0, totalMs: Date.now() - dialT0,
+      timeout: Boolean(first.timeout), done: Boolean(first.done),
+      bytes: first.value ? first.value.length : 0,
+      fatal: isTlsFatalAlert(first) });
+    if (up.leftover && up.leftover.length) {
+      const first = { done: false, value: up.leftover }; logFb(first);
+      return { first, firstRead: null };
+    }
     const firstRead = up.readNext(); // BYOB ownership closure, see makeUpReader
     const first = await Promise.race([
       firstRead,
       new Promise((res) => setTimeout(() => res({ timeout: true }), FIRST_BYTE_MS)),
     ]);
+    logFb(first);
     return { first, firstRead };
   };
   const clientGone = () => Boolean(opts.isClosed && opts.isClosed());
@@ -5477,6 +5658,8 @@ async function dialUpstream(cfg, parsed, session, opts) {
         return { up, first, firstRead, via: up.via };
       } catch (err) {
         lastErr = err;
+        onEv("attempt_fail", { via: attempts[i].via, ms: Date.now() - dialT0,
+          err: String(err && err.message || err).slice(0, 160) });
         memFail(attempts[i].via);
         closeUp(up);
         queueFallback(); orderAttempts(i + 1);
@@ -5517,6 +5700,8 @@ async function dialUpstream(cfg, parsed, session, opts) {
         finish(reject, lastErr || new Error("all upstream attempts failed"));
     };
     const fail = (state, err) => {
+      onEv("attempt_fail", { via: state.attempt.via, ms: Date.now() - dialT0,
+        err: String(err && err.message || err).slice(0, 160) });
       memFail(state.attempt.via);
       running.delete(state);
       closeUp(state.up);
@@ -5636,6 +5821,12 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
   let protocol = null; // "vless" | "trojan"
   let session = null;
   let closed = false;
+  let ackSent = false; // VLESS TCP response header sent at parse time
+  const wsSid = Math.random().toString(36).slice(2, 10);
+  const wsT0 = Date.now();
+  let wsDest = null, wsVia = null;
+  const wsLog = (ev, fields) => logEvent(ev,
+    { sid: wsSid, ms: Date.now() - wsT0, ...(fields || {}) });
   const retryState = makeRetryState();
   // Keep the isolate/request alive for the whole WS session: without
   // ctx.waitUntil the runtime can reap the floating downstream pump
@@ -5651,15 +5842,15 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
   // (loaded config merged in, or timeout/error -> env defaults),
   // so panel toggles (enableVless/Trojan, ProxyIP/SOCKS5/DoH)
   // still apply to this session without gating the handshake.
-  let cfgSettled = !cfgReady;
-  const preCfgQueue = [];
-  let preCfgBytes = 0;
-  const dispatch = (data) => {
-    if (cfgSettled) return onMessage(data);
-    preCfgBytes += data.length;
-    if (preCfgBytes > MAX_UDP_BUFFER) return closeWs(1008, "buffer too large");
-    preCfgQueue.push(data);
-  };
+  // Serial inbound (CFBox/cfnew pipeTo shape): frames are
+  // processed one at a time in arrival order by the
+  // ReadableStream->WritableStream pipe at the bottom of this
+  // function. The first write awaits cfgReady (config merged
+  // before any frame is handled, like CFBox loading KV before
+  // WS handling); later writes resolve immediately. No
+  // preCfgQueue replay loop, no synchronous fast path that
+  // can overtake a queued frame.
+  let cfgGate = null;
   if (cfgReady) {
     if (ctx && ctx.waitUntil) { try { ctx.waitUntil(cfgReady.catch(() => {})); } catch (e) {} }
     cfgReady.then((loaded) => {
@@ -5684,15 +5875,16 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
         cfg._chainProfileId = chainId; // per-connection, not in KV
         if (!cfg._kv) cfg._kv = kvRef;
       }
-    }).catch(() => {}).finally(() => {
-      cfgSettled = true;
-      for (const d of preCfgQueue.splice(0)) onMessage(d);
-    });
+    }).catch(() => {});
+    cfgGate = cfgReady.catch(() => {});
   }
 
   const closeWs = (code, reason) => {
     if (closed) return;
     closed = true;
+    wsLog("ws_close", { code, reason: String(reason || "").slice(0, 160),
+      dest: wsDest, via: wsVia, sent: retryState.sent,
+      retries: retryState.retries });
     const closingSession = session;
     // Close drain (参考实现 shape, bounded): flush upBatch tail to
     // upstream and let queued downstream frames leave before the
@@ -5741,7 +5933,6 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
     if (!session) {
       headerBuffer = concatBytes(headerBuffer, chunk);
-      if (headerBuffer.length > MAX_HEADER_BYTES) return closeWs(1008, "header too large");
       if (!protocol) {
         if (headerBuffer[0] === 0x00) protocol = "vless";
         else if (/^[0-9a-fA-F]+$/.test(new TextDecoder().decode(headerBuffer.subarray(0, Math.min(56, headerBuffer.length))))) {
@@ -5757,10 +5948,22 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
           ? parseVlessHeader(headerBuffer, cfg.uuidBytes)
           : parseTrojanHeader(headerBuffer, cfg.trojanPassword || cfg.uuid);
       } catch (err) { return closeWs(1008, "authentication rejected"); }
-      if (!parsed) return;
+      if (!parsed) {
+        // Limit applies to an incomplete header only: a single
+        // large first frame carrying header+payload must parse,
+        // not be rejected for its total size.
+        if (headerBuffer.length > MAX_HEADER_BYTES) return closeWs(1008, "header too large");
+        return;
+      }
       headerBuffer = new Uint8Array(0);
+      wsDest = parsed.host + ":" + parsed.port;
+      wsLog("ws_session", { proto: protocol, dest: wsDest,
+        cmd: parsed.command, earlyBytes: earlyData ? earlyData.length : 0,
+        initialBytes: parsed.initialData ? parsed.initialData.length : 0,
+        sni: clientHelloSni(parsed.initialData) || null });
       session = { kind: "connecting", replay: new Uint8Array(0),
                   activeWriters: new Set(), writeChain: Promise.resolve() };
+      // VLESS ack merged into first downstream frame (CFBox shape).
       startSession(parsed).catch((e) => closeWs(1011, ("upstream: " + String(e && e.message || e)).slice(0, 120)));
     } else if (session.kind === "tcp") {
       // WritableStream queues writes in order internally; chaining
@@ -5787,8 +5990,13 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
       // Forward live to every in-flight attempt (one in sequential
       // mode, several while raceDial is racing); replay copy above
       // covers attempts that have not started yet.
+      // Capture targets at arrival: an attempt starting after
+      // this chunk snapshots it from session.replay, so writing
+      // it live to that attempt too would duplicate the first
+      // flight (duplicate ClientHello = upstream TLS fatal).
+      const targets = [...session.activeWriters];
       session.writeChain = session.writeChain.then(async () => {
-        for (const up of [...session.activeWriters]) {
+        for (const up of targets) {
           try { await up.writer.write(chunk); } catch (e) {}
         }
       }).catch(() => {});
@@ -5822,8 +6030,9 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     // Local 204 probe short-circuit (opt-in, plaintext only).
     if (!isRetry && isLocal204Dest(cfg, parsed) &&
         await waitLocal204(() => session.replay, () => closed)) {
-      if (protocol === "vless")
+      if (protocol === "vless" && !ackSent)
         ws.send(concatBytes(new Uint8Array([parsed.version, 0]), LOCAL204_RESPONSE));
+      else if (protocol === "vless") ws.send(LOCAL204_RESPONSE);
       else ws.send(LOCAL204_RESPONSE);
       return closeWs(1000, "local 204");
     }
@@ -5837,14 +6046,17 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     const sendDown = (value) => {
       if (!closed && value && value.length) { retryState.sent += value.length; ws.send(value); }
     };
-    // VLESS response header merges into the first downstream chunk
-    // inside pumpDownstream (no separate header frame).
+    // VLESS ack already sent at header parse (see onMessage);
+    // pumpDownstream gets no header prefix for TCP.
     const dialed = await dialUpstream(cfg, parsed, session, {
       planner, isClosed: () => closed,
+      onEvent: (ev, f) => wsLog("ws_dial_" + ev, { dest: wsDest, ...f }),
     });
     if (!dialed) return; // client went away mid-dial
     retryState.replay = session.replay;
     const gen = ++retryState.gen;
+    wsVia = dialed.via;
+    wsLog("ws_dial_ok", { dest: wsDest, via: wsVia, retry: Boolean(isRetry) });
     session = { kind: "tcp", socket: dialed.up.socket, writer: dialed.up.writer,
                 writeChain: dialed.up.chain, via: dialed.via };
     // Post-install retry (once, zero-downstream only): winner
@@ -5861,7 +6073,7 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
         closeWs(1011, ("upstream: " + String(e && e.message || e)).slice(0, 120)));
     };
     pumpDownstream(dialed.up, dialed.first, dialed.firstRead, sendDown,
-      protocol === "vless" ? new Uint8Array([parsed.version, 0]) : null,
+      protocol === "vless" && !ackSent ? new Uint8Array([parsed.version, 0]) : null,
       () => ws.bufferedAmount || 0)
           .catch(() => {})
           .finally(() => {
@@ -5943,61 +6155,57 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     ws.send(frame);
   }
 
-  // Inbound scheduling (参考实现 explicit serial chain shape, kept
-  // zero-latency on the common path): binary frames dispatch
-  // synchronously while the chain is idle; anything arriving
-  // while an async decode is in flight queues behind it in
-  // arrival order (a binary frame can no longer overtake a
-  // queued Blob/string frame). Queue capped like 参考实现
-  // (16MB / 4096 messages); overflow closes the session instead
-  // of buffering unboundedly behind a slow decode.
-  let inboundChain = Promise.resolve();
-  let inboundPending = 0, inboundBytes = 0;
+  // Inbound: CFBox/cfnew serial pipeTo shape. Early data is
+  // enqueued first, then every WS message; a WritableStream
+  // write() handles exactly one frame and the next frame is
+  // not pulled until it returns, so header/payload frames
+  // can never race or overtake (the old synchronous dispatch
+  // + preCfgQueue replay could). write() awaits cfgGate on
+  // the first frame only (config ready before handling,
+  // CFBox order) and returns after dispatch -- it does NOT
+  // await dial/first-byte, so split-frame payload still
+  // reaches the in-flight attempt live via the connecting
+  // branch, exactly as CFBox queues it behind the header
+  // write that dials and writes the initial payload.
+  // Queue capped (16MB / 4096 messages); overflow closes.
+  let inboundController = null;
+  let inboundQueued = 0, inboundBytes = 0;
   const INBOUND_MAX_BYTES = 16 * 1024 * 1024, INBOUND_MAX_MSGS = 4096;
-  const enqueueInbound = (produce) => {
-    inboundPending++;
-    inboundChain = inboundChain.then(async () => {
-      const data = await produce();
-      if (data && data.length) { inboundBytes -= data.length; dispatch(data); }
-    }).catch(() => closeWs(1011, "websocket message decode failed"))
-      .finally(() => { inboundPending--; });
-  };
-  ws.addEventListener("message", (event) => {
-    const raw = event.data;
-    const isBinary = ArrayBuffer.isView(raw) ||
-      raw instanceof ArrayBuffer ||
-      Object.prototype.toString.call(raw) === "[object ArrayBuffer]";
-    if (isBinary) {
-      const data = ArrayBuffer.isView(raw)
-        ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-        : new Uint8Array(raw);
-      if (!data.length) return;
-      if (!inboundPending) { dispatch(data); return; } // fast path
-      inboundBytes += data.length;
-      if (inboundBytes > INBOUND_MAX_BYTES || inboundPending > INBOUND_MAX_MSGS)
-        return closeWs(1008, "inbound queue too large");
-      enqueueInbound(() => data);
-      return;
-    }
-    if (inboundPending > INBOUND_MAX_MSGS)
+  const inboundStream = new ReadableStream({
+    start(controller) { inboundController = controller; },
+  });
+  const enqueueInbound = (raw) => {
+    if (closed) return;
+    const size = raw && raw.byteLength ? raw.byteLength
+      : raw && raw.length ? raw.length : 0;
+    inboundQueued++; inboundBytes += size;
+    if (inboundBytes > INBOUND_MAX_BYTES || inboundQueued > INBOUND_MAX_MSGS)
       return closeWs(1008, "inbound queue too large");
-    enqueueInbound(async () => {
+    try { inboundController.enqueue(raw); } catch (e) {}
+  };
+  inboundStream.pipeTo(new WritableStream({
+    async write(raw) {
+      inboundQueued--;
+      if (cfgGate) { const gate = cfgGate; cfgGate = null; await gate; }
+      if (closed) return;
       let data = raw;
       if (typeof data === "string") data = new TextEncoder().encode(data);
+      else if (ArrayBuffer.isView(data))
+        data = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      else if (data instanceof ArrayBuffer ||
+               Object.prototype.toString.call(data) === "[object ArrayBuffer]")
+        data = new Uint8Array(data);
       else if (data && typeof data.arrayBuffer === "function")
         data = new Uint8Array(await data.arrayBuffer());
       else data = new Uint8Array(data);
-      inboundBytes += data.length;
-      if (inboundBytes > INBOUND_MAX_BYTES) {
-        closeWs(1008, "inbound queue too large");
-        return null;
-      }
-      return data;
-    });
-  });
+      inboundBytes -= data.length;
+      if (data.length) onMessage(data);
+    },
+  })).catch(() => { if (!closed) closeWs(1011, "websocket inbound failed"); });
+  ws.addEventListener("message", (event) => enqueueInbound(event.data));
   ws.addEventListener("close", () => closeWs(1000, "client closed"));
   ws.addEventListener("error", () => closeWs(1011, "websocket error"));
-  if (earlyData && earlyData.length) dispatch(earlyData);
+  if (earlyData && earlyData.length) enqueueInbound(earlyData);
 }
 
 
@@ -6021,8 +6229,8 @@ function decodeEarlyData(request, cfg) {
 function decodeEarlyDataEntry(request, cfg) {
   // Direct decode like 参考实现: no UUID pre-check (the header
   // parser authenticates), only a cheap shape check so an ordinary
-  // subprotocol name is not mistaken for early data. No echo in
-  // the 101, matching 参考实现.
+  // subprotocol name is not mistaken for early data. The token
+  // is echoed in the 101 (Mihomo requires subprotocol selection).
   const header = request.headers.get("sec-websocket-protocol") || "";
   if (!header || header.length > 8192) return null;
   for (const protocol of header.split(",").map((x) => x.trim()).filter(Boolean)) {
@@ -6064,6 +6272,7 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
   let protocol = null;
   let session = null;
   let closed = false;
+  let ackSent = false; // VLESS TCP ack at parse time, same as WS
   const retryState = makeRetryState();
   const pending = [];
   let pendingBytes = 0;
@@ -6088,7 +6297,6 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
     if (closed || !chunk || !chunk.length) return;
     if (!session) {
       headerBuffer = concatBytes(headerBuffer, chunk);
-      if (headerBuffer.length > MAX_HEADER_BYTES) return close();
       if (!protocol) {
         if (headerBuffer[0] === 0x00) protocol = "vless";
         else if (headerBuffer.length >= 58 &&
@@ -6105,10 +6313,14 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
           ? parseVlessHeader(headerBuffer, cfg.uuidBytes)
           : parseTrojanHeader(headerBuffer, cfg.trojanPassword || cfg.uuid);
       } catch (e) { return close(); }
-      if (!parsed) return;
+      if (!parsed) {
+        if (headerBuffer.length > MAX_HEADER_BYTES) return close();
+        return;
+      }
       headerBuffer = new Uint8Array(0);
       session = { kind: "connecting", replay: new Uint8Array(0),
                   activeWriters: new Set(), writeChain: Promise.resolve() };
+      // VLESS ack merged into first downstream frame (CFBox shape).
       start(parsed).catch(() => close());
     } else if (session.kind === "tcp") {
       retryNoteUplink(retryState, chunk);
@@ -6127,8 +6339,9 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
       // Forward live to every in-flight attempt (one in sequential
       // mode, several while raceDial is racing); replay copy above
       // covers attempts that have not started yet.
+      const targets = [...session.activeWriters]; // arrival-time capture, no duplicate to later attempts
       session.writeChain = session.writeChain.then(async () => {
-        for (const up of [...session.activeWriters]) {
+        for (const up of targets) {
           try { await up.writer.write(chunk); } catch (e) {}
         }
       }).catch(() => {});
@@ -6155,8 +6368,9 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
     retryState.replay = session.replay;
     if (!isRetry && isLocal204Dest(cfg, parsed) &&
         await waitLocal204(() => session.replay, () => closed)) {
-      if (protocol === "vless")
+      if (protocol === "vless" && !ackSent)
         onDownstream(concatBytes(new Uint8Array([parsed.version, 0]), LOCAL204_RESPONSE));
+      else if (protocol === "vless") onDownstream(LOCAL204_RESPONSE);
       else onDownstream(LOCAL204_RESPONSE);
       return close();
     }
@@ -6165,8 +6379,7 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
     const sendDown = (value) => {
       if (!closed && value && value.length) { retryState.sent += value.length; onDownstream(value); }
     };
-    // VLESS response header merges into the first downstream chunk
-    // inside pumpDownstream (no separate header frame).
+    // VLESS ack already sent at header parse (see feed).
     const dialed = await dialUpstream(cfg, parsed, session, {
       planner, isClosed: () => closed,
     });
@@ -6185,7 +6398,7 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
       start(parsed, true).catch(() => close());
     };
     pumpDownstream(dialed.up, dialed.first, dialed.firstRead, sendDown,
-      protocol === "vless" ? new Uint8Array([parsed.version, 0]) : null,
+      protocol === "vless" && !ackSent ? new Uint8Array([parsed.version, 0]) : null,
       onDownstream.queuedBytes || null)
           .catch(() => {})
           .finally(() => {
@@ -7911,7 +8124,17 @@ export default {
       const pair = new WebSocketPair();
       const early = decodeEarlyDataEntry(request, cfg);
       handleWebSocket(pair[1], cfg, early ? early.bytes : null, ctx, cfgReady);
-      return new Response(null, { status: 101, webSocket: pair[0] });
+      // Echo the early-data subprotocol in the 101: Mihomo/Clash
+      // requires the server to select one of the offered
+      // subprotocols and drops the connection when none is
+      // returned (Xray/v2rayN tolerates the omission, which is
+      // why the same node worked there but failed in Clash).
+      const resp101 = { status: 101, webSocket: pair[0] };
+      const offered = String(request.headers.get("sec-websocket-protocol") || "")
+        .split(",").map((x) => x.trim()).filter(Boolean)[0];
+      const echoProto = (early && early.protocol) || offered;
+      if (echoProto) resp101.headers = { "Sec-WebSocket-Protocol": echoProto };
+      return new Response(null, resp101);
     }
 
     const envUuid = String(env.UUID || "").trim().toLowerCase();
@@ -8078,7 +8301,7 @@ export default {
       // the legacy builder below and never affect the default.
       const explicitClient = CLIENT_ALIASES[
         String(url.searchParams.get("client") || "").toLowerCase()];
-      if (cfg.cfboxSubMode !== false && (!explicitClient || explicitClient === "base64")) {
+      if (cfg.cfboxSubMode !== false && (!explicitClient || explicitClient === "base64" || clientFromUa(request.headers.get("user-agent")) === "base64")) {
         try {
           const built = await buildCfboxSubscription(cfg, ctx);
           logEvent("sub_served", { mode: "cfbox", nodes: built.nodeCount,
@@ -8095,12 +8318,7 @@ export default {
           });
         } catch (err) {
           // Never an empty subscription: native node only.
-          const c = { ...cfg, echEnabled: true, echMode: "dynamic",
-            echDomain: "cloudflare-ech.com",
-            echClientDoh: "https://223.5.5.5/dns-query",
-            fp: "chrome", alpn: "", tlsFragmentEnabled: false,
-            wsEarlyData: true, wsPath: "/",
-            randomPathEnabled: false, chainEnabled: false };
+          const c = cfboxForcedCfg(cfg);
           const native = buildNodeUrl(c, nodeDomain(c), 443,
             cfg.nodeNamePrefix + "-" + nodeDomain(c),
             "vless", "ws", undefined, false);
