@@ -4071,7 +4071,7 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
 // dialer-proxy points at the CF front url-test group.
 const HOME_CHAIN_SOURCE_URL = "https://www.vpngate.net/api/iphone/";
 const HOME_CHAIN_CACHE_MS = 30 * 60 * 1000; // isolate cache 30 min
-const HOME_CHAIN_MAX = 60;                  // home nodes cap
+const HOME_CHAIN_MAX = 300;                 // cfnew 全量（几十个）；300 仅防异常膨胀
 const HOME_FRONT_MAX = 20;                  // CF front nodes cap
 const HOME_FRONT_GROUP = "⚡CF前置";
 const HOME_AUTO_GROUP = "🏠家宽自动";
@@ -4284,32 +4284,35 @@ async function buildHomeChainSubscription(cfg, ctx) {
     "# CFPulse 家宽链式订阅：客户端 -> CF前置 -> 住宅出口(住宅协议/TCP) -> 目标",
     "# 需要 Mihomo >= 1.19.25（openvpn 出站支持版本有两种说法，以实测为准；旧版内核无法加载本配置）",
     "# 出口为志愿者住宅宽带（日韩等）；家宽组全部不可用时断流，不回退直连/CF出口（fail-closed）",
+    // Header/DNS aligned to cfnew home chain (2026-12-30): plain
+    // direct nameservers, NO respect-rules and NO DoH-through-
+    // the-home-group. The old respect-rules + nameserver
+    // "...#节点选择" made DNS (incl. front ECH/host lookups)
+    // depend on the home group that itself needs the front:
+    // chicken-and-egg, near-all home nodes dead.
+    "mixed-port: 7890",
+    "allow-lan: false",
     "mode: rule",
     "log-level: info",
     "ipv6: false",
+    "unified-delay: true",
+    "tcp-concurrent: true",
+    "external-controller: 127.0.0.1:9090",
     "dns:",
     "  enable: true",
     "  ipv6: false",
-    "  respect-rules: true",
     "  enhanced-mode: fake-ip",
     "  fake-ip-range: 198.18.0.1/16",
-    "  fake-ip-filter:",
-    "    - \"*.lan\"",
-    "    - \"localhost\"",
-    "  nameserver-policy:",
-    "    \"+.lan\": system",
-    "    \"localhost\": system",
     "  nameserver:",
-    "    - https://8.8.8.8/dns-query#" + HOME_MAIN_GROUP,
-    "    - https://1.1.1.1/dns-query#" + HOME_MAIN_GROUP,
-    "  proxy-server-nameserver:",
     "    - https://223.5.5.5/dns-query",
+    "    - https://1.1.1.1/dns-query",
     "proxies:",
   ];
-  // Front nodes: same shape as the ordinary Clash subscription
-  // (CFBox ws-opts: path "/?ed=2048", no native fields). ECH injected like
-  // ordinary Clash nodes (ech-opts, fingerprint omitted then:
-  // Mihomo ECH + client-fingerprint conflict).
+  // Front nodes aligned to cfnew home chain (2026-12-30):
+  // plain TLS + fp chrome, NO ECH. ECH needs an HTTPS-record
+  // lookup before the front can dial; in the home config that
+  // lookup has no working path, so the whole front group (and
+  // therefore every home node behind it) died together.
   const usedNames = new Set([HOME_FRONT_GROUP, HOME_AUTO_GROUP,
     HOME_SELECT_GROUP, HOME_MAIN_GROUP]);
   const frontNames = [];
@@ -4325,15 +4328,12 @@ async function buildHomeChainSubscription(cfg, ctx) {
     if (n.protocol === "trojan")
       lines.push("    password: " + yamlStr(cfg.trojanPassword || cfg.uuid));
     else lines.push("    uuid: " + yamlStr(cfg.uuid));
-    lines.push("    udp: false",
+    lines.push("    udp: true",
       "    network: " + (n.transport === "xhttp" ? "xhttp" : "ws"),
       "    tls: true",
       "    servername: " + yamlStr(n.sni || nodeDomain(cfg)),
-      ...(cfg.fp ? ["    client-fingerprint: " + cfg.fp] : []),
-      "    skip-cert-verify: false",
-      ...(cfg.echEnabled ? ["    ech-opts:", "      enable: true",
-        "      query-server-name: " + yamlStr(cfg.echDomain)] : []),
-      ...clashFragmentLines(cfg));
+      "    client-fingerprint: chrome",
+      "    skip-cert-verify: false");
     if (n.transport === "xhttp") {
       lines.push("    alpn: [h2]",
         "    xhttp-opts:",
@@ -4358,12 +4358,12 @@ async function buildHomeChainSubscription(cfg, ctx) {
       "    username: vpn",
       "    password: vpn",
       "    udp: false");
-    if (n.cipher) lines.push("    cipher: " + yamlStr(n.cipher));
-    if (n.dataCiphers.length)
-      lines.push("    data-ciphers: [" +
-        n.dataCiphers.map(yamlStr).join(", ") + "]");
-    if (n.auth) lines.push("    auth: " + yamlStr(n.auth));
-    if (n.compLzo) lines.push("    comp-lzo: " + yamlStr(n.compLzo));
+    // cfnew shape: cipher/auth only, with CBC/SHA1 defaults.
+    // No data-ciphers/comp-lzo: Mihomo defaults (GCM) or a
+    // negotiated mismatch kill the data channel on VPNGate's
+    // old SoftEther servers.
+    lines.push("    cipher: " + yamlStr(n.cipher || "AES-128-CBC"));
+    lines.push("    auth: " + yamlStr(n.auth || "SHA1"));
     if (!anchored) {
       for (const [field, anchor, pem] of [["ca", "vg-ca", certs.ca],
           ["cert", "vg-cert", certs.cert], ["key", "vg-key", certs.key]]) {
@@ -4377,6 +4377,10 @@ async function buildHomeChainSubscription(cfg, ctx) {
     }
     lines.push("    handshake-timeout: 30",
       "    remote-dns-resolve: true",
+      // cfnew carries node dns; Mihomo docs: dns only takes
+      // effect with remote-dns-resolve. Without it the remote
+      // hostname resolution falls back to the global resolver.
+      "    dns: [ 8.8.8.8, 1.1.1.1 ]",
       "    dialer-proxy: " + yamlStr(HOME_FRONT_GROUP));
   }
   lines.push("proxy-groups:",
@@ -4384,6 +4388,7 @@ async function buildHomeChainSubscription(cfg, ctx) {
     "    type: url-test",
     "    url: https://www.gstatic.com/generate_204",
     "    interval: 300",
+    "    tolerance: 50",
     "    proxies:");
   for (const name of frontNames) lines.push("      - " + yamlStr(name));
   lines.push("  - name: " + yamlStr(HOME_AUTO_GROUP),
