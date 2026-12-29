@@ -1262,15 +1262,15 @@ const VARIABLE_REGISTRY = [
   ["ipVersion","优选","IP版本","both",0],["carrierInclude","优选","运营商","",0],
   ["echEnabled","ECH","ECH",true,0],["echMode","ECH","ECH模式","dynamic",0],
   ["alpn","ECH","ALPN","",0],
-  ["proxyIpMode","出站","ProxyIP","auto",0],["chainEnabled","出站","家宽链式",false,0],
-  ["homeChainEnabled","出站","家宽链式",false,0],
+  ["proxyIpMode","出站","ProxyIP","auto",0],["chainEnabled","出站","自定义链式出站",false,0],
+  ["homeChainEnabled","出站","家宽链式订阅",false,0],
   ["ae","高级","API管理",false,0],["rm","高级","地区匹配",true,0],
   ["qj","高级","降级控制",false,0],["dkby","高级","仅TLS",true,0],
   ["yxby","高级","优选控制",true,0],["raceDial","高级","竞速拨号",false,0],
   ["upBatch","高级","上行合包",false,0],
   ["fakeAliveBreaker","高级","假活熔断",true,0],
   ["subSignEnabled","高级","签名订阅",false,0],
-  ["wsPath","路径","WS路径","/?ed=2048",0],["adminStrict","安全","严格模式",false,0],
+  ["adminStrict","安全","严格模式",false,0],
 ];
 function variablesList(cfg) {
   return VARIABLE_REGISTRY.map(([key, group, label, def, core]) => {
@@ -1278,7 +1278,6 @@ function variablesList(cfg) {
     if (key === "alpn") value = value || "留空";
     if (key === "carrierInclude") value = value || "不限";
     if (key === "cfipCount" && value == null) value = "全量";
-    if (key === "wsPath" && !value) value = "/?ed=2048";
     const changed = String(value == null ? "" : value) !==
       String(def == null ? "" : def) &&
       !(key === "alpn" && value === "留空") &&
@@ -1288,8 +1287,7 @@ function variablesList(cfg) {
       value: typeof value === "boolean" ? (value ? "开" : "关")
         : String(value == null ? "" : value),
       changed,
-      source: key === "wsPath" && cfg.wsPathFixed
-        ? "环境变量·锁定" : changed ? "已保存" : "默认" };
+      source: changed ? "已保存" : "默认" };
   });
 }
 
@@ -6823,7 +6821,7 @@ setTimeout(function(){document.querySelectorAll("button").forEach(function(b){if
 var CHK=[["fakeAliveBreaker","假活熔断"],["subSignEnabled","签名订阅"],
 ["randomPathEnabled","随机路径"],["tlsFragmentEnabled","TLS分片"],
 ["socks5ForceEnabled","强制SOCKS5"],["local204Enabled","本地204"],
-["httpConnectEnabled","HTTP CONNECT"],["chainEnabled","家宽链式"],
+["httpConnectEnabled","HTTP CONNECT"],["chainEnabled","自定义链式出站"],
 ["chainFallbackDirect","链式回退直连"],["proxyIpTxtEnabled","ProxyIP缓存"],
 ["raceDial","竞速拨号"],["upBatch","上行合包"],["xhttpPadding","XHTTP填充"],["xhttpXmux","XHTTP复用"]];
 var TXT=[["subSignSecret","签名密钥","password","留空自动生成"],
@@ -6923,7 +6921,7 @@ hlab.appendChild(hinp);
 hlab.appendChild(document.createTextNode("家宽链式订阅（CLASH 家宽）"));
 homeSec.appendChild(hlab);
 var hnote=document.createElement("p");hnote.className="note";
-hnote.textContent="开启后客户端多「CLASH 家宽」，出口走日韩等家庭宽带；需 Clash Meta 内核 ≥1.19.25，节点为共享可能掉线，志愿者可见目标与明文流量，仅低敏感场景。";
+hnote.textContent="开启后点「保存全部」，客户端多「CLASH 家宽」入口，用该订阅导入（普通 Clash 订阅不变）；出口走日韩等家庭宽带；需 Clash Meta 内核 ≥1.19.25，节点为共享可能掉线，志愿者可见目标与明文流量，仅低敏感场景。";
 homeSec.appendChild(hnote);
 var cfgEl=document.querySelector('.card [data-i18n="config"]');
 var cfgCard=cfgEl?cfgEl.closest(".card"):null;
