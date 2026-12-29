@@ -444,7 +444,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 | `SNI_DOMAIN` | 可选，节点 SNI / Host 域名，须已绑定当前项目 |
 | `BACKUP_DOMAIN` | 可选，备用域名 |
 | `INCLUDE_BACKUP_DOMAIN` | 可选，设为 `0` 时不把备用域名加入订阅 |
-| `CFIP_COUNT` | 可选，节点上限；留空=全量，正整数=封顶，0=关闭优选 |
+| `CFIP_COUNT` | 可选，节点上限；留空=最多1950，正整数=按填的上限（不封顶1950），0=关闭优选 |
 | `CFIP_URL` | 可选，汇聚模式 IP 列表 URL |
 | `GENERATOR_URL` / `SUB` | 可选，生成器模式域名 |
 | `PROXYIP` | 可选，预填 ProxyIP 列表 |
