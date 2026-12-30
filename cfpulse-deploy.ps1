@@ -24,8 +24,19 @@ $SourceUrls = @(
 function Log($m) { Write-Host "[CFPulse] $m" -ForegroundColor Cyan }
 function Fail($m) { Write-Host "[CFPulse] FAILED: $m" -ForegroundColor Red; exit 1 }
 
+function Clean-Token($t) {
+  # Force a single scalar string: function output pollution (e.g. Wrangler
+  # stdout) can turn the token into an array whose elements carry CRLF,
+  # which Invoke-RestMethod rejects in the Authorization header.
+  if ($null -eq $t) { return "" }
+  $items = @($t | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() -ne "" })
+  if ($items.Count -eq 0) { return "" }
+  $s = [string]$items[$items.Count - 1]
+  return ($s -replace '\s', '')
+}
+
 function CfJson($Method, $Path, $Body) {
-  $headers = @{ Authorization = "Bearer $script:AuthToken" }
+  $headers = @{ Authorization = "Bearer $(Clean-Token $script:AuthToken)" }
   $params = @{ Method = $Method; Uri = "$Api$Path"; Headers = $headers; UseBasicParsing = $true }
   if ($null -ne $Body) {
     $params.ContentType = "application/json"
@@ -46,9 +57,9 @@ function CfJson($Method, $Path, $Body) {
 }
 
 function CfMultipart($Method, $Path, [string[]]$FormArgs) {
-  $out = & curl.exe -s -X $Method "$Api$Path" -H "Authorization: Bearer $script:AuthToken" @FormArgs
+  $out = & curl.exe -s -X $Method "$Api$Path" -H "Authorization: Bearer $(Clean-Token $script:AuthToken)" @FormArgs
   if ($LASTEXITCODE -ne 0) { throw "curl $Method $Path exit code $LASTEXITCODE" }
-  $res = $out | ConvertFrom-Json
+  $res = (@($out) -join "`n") | ConvertFrom-Json
   if ($res.success -eq $false) {
     $msg = ($res.errors | ForEach-Object { "$($_.code) $($_.message)" }) -join "; "
     throw "$Method $Path -> $msg"
@@ -66,17 +77,20 @@ function Get-WebAuthToken {
     return $null
   }
   Log "Opening browser for Cloudflare web auth (Wrangler login)..."
-  & npx --yes wrangler@latest login
+  # Out-Host: keep Wrangler stdout out of this function's return value.
+  # Without it the token becomes an array of output lines + token (CRLF bug).
+  & npx --yes wrangler@latest login | Out-Host
   if ($LASTEXITCODE -ne 0) { return $null }
   $cfgPaths = @(
     (Join-Path $env:USERPROFILE ".wrangler\config\default.toml"),
+    (Join-Path $env:APPDATA ".wrangler\config\default.toml"),
     (Join-Path $env:APPDATA "xdg.config\.wrangler\config\default.toml"),
     (Join-Path $env:USERPROFILE ".config\.wrangler\config\default.toml")
   )
   foreach ($p in $cfgPaths) {
     if (Test-Path $p) {
       $text = Get-Content $p -Raw
-      if ($text -match 'oauth_token\s*=\s*"([^"]+)"') { return $Matches[1] }
+      if ($text -match 'oauth_token\s*=\s*"([^"]+)"') { return (Clean-Token ([string]$Matches[1])) }
     }
   }
   Log "Wrangler login done but no OAuth token found, switching to Token auth."
@@ -94,7 +108,7 @@ function Get-TokenAuth {
   Start-Process $tpl
   $secure = Read-Host "Paste API Token" -AsSecureString
   $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-  try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+  try { return (Clean-Token ([string][Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr))) }
   finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
@@ -113,11 +127,12 @@ if (-not $script:AuthToken) {
     if (-not $script:AuthToken) { $script:AuthToken = Get-TokenAuth }
   }
 }
+$script:AuthToken = Clean-Token $script:AuthToken
 if (-not $script:AuthToken) { Fail "No auth credential obtained." }
-$script:AuthToken = ($script:AuthToken -replace '[\r\n\s]', '').Trim()
 
 # ---------- Account ----------
 if (-not $AccountId -and $env:CLOUDFLARE_ACCOUNT_ID) { $AccountId = $env:CLOUDFLARE_ACCOUNT_ID }
+if ($AccountId) { $AccountId = ([string]$AccountId -replace '\s', '') }
 if (-not $AccountId) {
   $accounts = @(CfJson "GET" "/accounts?per_page=100" $null)
   if ($accounts.Count -eq 0) { Fail "No account available under this auth." }
@@ -230,9 +245,9 @@ if ($Type -eq "worker") {
   CfJson "PATCH" "/accounts/$AccountId/pages/projects/$Name" @{
     deployment_configs = @{ production = $envConfig; preview = $envConfig }
   } | Out-Null
-  $md5 = [Security.Cryptography.MD5]::Create()
-  $hash = -join ($md5.ComputeHash([IO.File]::ReadAllBytes($codeFile)) | ForEach-Object { $_.ToString("x2") })
-  $manifest = (@{ "/_worker.js" = $hash } | ConvertTo-Json -Compress)
+  # _worker.js must be the form-field attachment only (advanced mode);
+  # putting it in the asset manifest serves it as a static file instead.
+  $manifest = "{}"
   CfMultipart "POST" "/accounts/$AccountId/pages/projects/$Name/deployments" @(
     "-F", "_worker.js=@$codeFile;type=application/javascript",
     "-F", "manifest=$manifest",
