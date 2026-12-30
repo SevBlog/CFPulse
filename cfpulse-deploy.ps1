@@ -155,7 +155,10 @@ function Get-TokenAuth {
     "%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D" +
     "%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D" +
     "%2C%7B%22key%22%3A%22page%22%2C%22type%22%3A%22edit%22%7D" +
-    "%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D" +
+    "%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D" +
+    "%2C%7B%22key%22%3A%22workers_routes%22%2C%22type%22%3A%22edit%22%7D" +
+    "%2C%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D" +
+    "%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D" +
     "&accountId=*&zoneId=all&name=CFPulse-Deploy"
   Start-Process $tpl
   $secure = Read-Host "Paste API Token" -AsSecureString
