@@ -3,6 +3,7 @@
 # 自动完成：账号识别、KV 创建、UUID/ADMIN_SECRET 生成、Worker 或 Pages 部署、Cron（Worker）、健康验证。
 # 运行：在 PowerShell 中执行  powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
 # 可选参数：-Type worker|pages  -Name 名称  -Token xxx  -AccountId xxx
+& {
 param(
   [ValidateSet("worker", "pages", "")]
   [string]$Type = "",
@@ -270,3 +271,4 @@ admin_secret=$AdminSecret
 kv_id=$KvId
 "@ | Set-Content -Encoding utf8 $credFile
 Log "凭据已保存：$credFile（自己保管，不要外发）"
+} @args
