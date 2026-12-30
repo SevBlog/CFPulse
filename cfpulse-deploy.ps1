@@ -114,6 +114,7 @@ if (-not $script:AuthToken) {
   }
 }
 if (-not $script:AuthToken) { Fail "没有拿到授权凭据。" }
+$script:AuthToken = ($script:AuthToken -replace '[\r\n\s]', '').Trim()
 
 # ---------- 账号 ----------
 if (-not $AccountId -and $env:CLOUDFLARE_ACCOUNT_ID) { $AccountId = $env:CLOUDFLARE_ACCOUNT_ID }
