@@ -537,7 +537,7 @@ foreach ($url in $SourceUrls) {
 }
 if (-not $downloaded) { Fail "Source download failed, check network and retry." }
 $code = Get-Content $codeFile -Raw
-if ($code.Length -lt 10000 -or ($code -notmatch "CFPULSE_VERSION" -and $code -notmatch "__sfx")) {
+if ($code.Length -lt 10000 -or ($code -notmatch "CFPULSE_VERSION" -and -not ($code -match "atob\(" -and $code -match "TextDecoder"))) {
   Fail "Source validation failed, stopped."
 }
 Log "Source OK, $((Get-Item $codeFile).Length) bytes."
