@@ -23,6 +23,7 @@
 - [常见问题](#常见问题)
 - [环境变量](#环境变量)
 - [安全提示](#安全提示)
+- [项目热度](#-项目热度)
 
 </details>
 
@@ -554,6 +555,10 @@ CFPulse 的设计和迭代参考了 Cloudflare 生态中多个优秀项目的处
 感谢这些项目在订阅生成、优选节点、ECH、WebSocket 数据转发和管理面板方面提供的经验与启发。
 
 CFPulse 并非上述项目的简单复制，而是在对照其处理过程的基础上，结合自己的订阅管理、地区配额、双模式面板和 Workers / Pages 双部署形态重新实现。
+
+## ⭐ 项目热度
+
+[![Star History Chart](https://api.star-history.com/svg?repos=lucas8864/CFPulse&type=Date)](https://star-history.com/#lucas8864/CFPulse&Date)
 
 ## License
 
