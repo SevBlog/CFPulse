@@ -539,6 +539,14 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 - xhttp 需要自定义域名，并需要在 Cloudflare 开启 gRPC（HTTP/2）。
 - Pages 没有 Cron；需要定时预热时优先使用 Workers 版或 云端一键部署工具的 Workers 部署。
 
+## ☕ 请喝咖啡
+
+CFPulse 免费开源、持续迭代。如果它帮你省了时间、避了坑，欢迎请作者喝杯咖啡，支持后续更新：
+
+**[☕ Buy Me a Coffee](https://coffee-tip.pages.dev)**
+
+支持 Ko-fi、PayPal、USDT（TRON / Polygon / Arbitrum One）等多种方式，金额随意。打赏后可在页面登记上榜，名字会出现在打赏榜单里。每一份支持都是下一次更新的动力，谢谢你。
+
 ## 相关链接
 
 - CFPulse 源项目：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)（Fork 后请保留此链接，方便找回源项目与最新版本）
