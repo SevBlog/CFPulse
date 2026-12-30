@@ -1,4 +1,4 @@
-﻿# CFPulse Windows 11 自动部署脚本
+# CFPulse Windows 11 自动部署脚本
 # 默认网页授权（Wrangler OAuth 登录 Cloudflare），备选 API Token。
 # 自动完成：账号识别、KV 创建、UUID/ADMIN_SECRET 生成、Worker 或 Pages 部署、Cron（Worker）、健康验证。
 # 运行：在 PowerShell 中执行  powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
