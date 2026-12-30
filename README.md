@@ -486,6 +486,8 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 
 ## 环境变量
 
+部署只需要 `UUID`（必填）、`ADMIN_SECRET`（可选）和 KV 绑定 `KV`。下面其余变量都是可选预设，不填用默认值，面板保存后以面板配置为准，不用逐个设置。
+
 ### 常用变量
 
 | 变量 | 说明 |
@@ -501,7 +503,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 | `CFIP_URL` | 可选，汇聚模式 IP 列表 URL |
 | `GENERATOR_URL` / `SUB` | 可选，生成器模式域名 |
 | `PROXYIP` | 可选，预填 ProxyIP 列表 |
-| `SOCKS` | 可选，SOCKS5 兜底地址 |
+| `SOCKS5` | 可选，SOCKS5 兜底地址 |
 
 ### 高级变量
 
@@ -513,7 +515,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 | `XHTTPPATH` | 可选，xhttp 传输路径 |
 | `ALPN` | 可选，节点 ALPN；不填保持默认 |
 | `DOH_URL` | 可选，ECH 查询使用的 DoH 地址 |
-| `CONFIG_KV` | 可选，指定配置使用的 KV 绑定名；默认 `KV` |
+| `CONFIG_KV` | 可选，KV 绑定的备用绑定名；正常绑定名用 `KV` 即可 |
 
 ## 安全提示
 
