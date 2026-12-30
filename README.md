@@ -1,11 +1,11 @@
 # CFPulse
 
-![Version](https://img.shields.io/badge/version-v1.3.0-blue)
+![Version](https://img.shields.io/badge/version-v1.3.3-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/lucas8864/CFPulse?style=social)](https://github.com/lucas8864/CFPulse)
 
-**快速开始：** [云端一键部署](https://cfdeployer.sigoan.eu.cc/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [Windows 11 脚本部署](#windows-11-脚本部署powershell) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
+**快速开始：** [云端一键部署](https://cfpanel.sevelin.dpdns.org/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [Windows 11 脚本部署](#windows-11-脚本部署powershell) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
 
 <details>
 <summary>目录</summary>
@@ -37,7 +37,7 @@
 - **手机 + 电脑多设备**：一套订阅同时喂给 v2rayNG、v2rayN、Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X，换设备不用重新找节点。
 - **节点失效不失联**：优选池自动汇聚、去重和补位，单个 IP 或域名失效时订阅里始终有备用节点。
 - **地区自己说了算**：亚太优先、北美欧洲次之、其他地区兜底，配额可调，不被默认节点列表绑死。
-- **长期免维护**：配置存 KV、Secret 独立保存，更新代码不丢配置；云端一键部署和 AI 智能部署都能替你完成更新与验证。
+- **长期免维护**：配置存 KV、UUID 文本变量后台可见，更新代码不丢配置；云端一键部署和 AI 智能部署都能替你完成更新与验证。
 - **订阅与面板分离**：隐藏订阅入口加独立管理口令，订阅泄露不等于面板失守。
 
 ```mermaid
@@ -58,18 +58,18 @@ flowchart LR
 | 订阅 | VLESS、Trojan、xhttp 多协议统一管理，Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 一键复制 |
 | 面板 | 中文 HUD 界面，标准 / 进阶双模式，左侧导航、手机自适应、配置保存即生效 |
 | 安全 | 隐藏订阅入口、独立管理口令、严格模式，订阅泄露不等于面板失守 |
-| 更新 | 云端一键部署工具每次部署自动读取 CFPulse GitHub 最新源码，更新项目不丢 KV 配置和 Secret |
+| 更新 | 云端一键部署工具每次部署自动读取 CFPulse GitHub 最新源码，更新项目不丢 KV 配置和变量 |
 | 可控性 | 优选源、兜底源、ECH、ProxyIP、SOCKS5、路径、签名和高级控制都在面板内，不被默认参数绑死 |
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
 
-当前版本：**v1.3.0**
+当前版本：**v1.3.3**
 
 ## 部署方式怎么选
 
 | 方式 | 适合谁 | Cron 预热 | 说明 |
 | --- | --- | --- | --- |
-| 方式一：云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
+| 方式一：云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV 和域名 |
 | 方式二：AI 智能部署 | 想让 AI 全程代劳 | Workers 版有 | 把仓库交给 Muse、Codex 等 AI 智能体，一句话完成部署、验证和故障排查 |
 | Windows 11 脚本部署 | Windows 用户想一条命令装好 | Workers 版有 | PowerShell 在线执行或本地运行 `cfpulse-deploy.ps1`，网页授权或 API Token 二选一 |
 | 方式三：页面部署 Workers | 正式长期使用 | 有 | 在 Cloudflare 控制台粘贴 `worker.js`，仓库根目录就是 Workers 项目，推荐 |
@@ -77,11 +77,11 @@ flowchart LR
 | 方式五：命令行部署 Workers | 熟悉 Wrangler | 有 | 克隆仓库后用 Wrangler 部署和更新 |
 | 方式六：命令行部署 Pages | 熟悉 Wrangler 且要用 Pages | 无 | 单独目录放 `_worker.js`，用 Wrangler 部署和更新 |
 
-Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Secret 均为 `UUID` 与 `ADMIN_SECRET`。Pages 没有 Cron，默认订阅会在请求时同步抓取优选源；Workers 版每 20 分钟预热优选池。
+Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，`UUID` 为文本变量（后台可见，忘记可查），`ADMIN_SECRET` 为 Secret。Pages 没有 Cron，默认订阅会在请求时同步抓取优选源；Workers 版每 20 分钟预热优选池。
 
 ## 方式一：云端一键部署工具
 
-云端一键部署工具：[cfdeployer.sigoan.eu.cc](https://cfdeployer.sigoan.eu.cc/)
+云端一键部署工具：[cfpanel.sevelin.dpdns.org](https://cfpanel.sevelin.dpdns.org/)
 
 ### 先创建 Cloudflare API Token
 
@@ -89,9 +89,9 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 | 类型 | 权限 | 用途 |
 | --- | --- | --- |
-| Account | Workers Scripts Edit | 创建、更新 Workers，写入 Secret，设置 Cron 和 Custom Domain |
+| Account | Workers Scripts Edit | 创建、更新 Workers，写入变量，设置 Cron 和 Custom Domain |
 | Account | Workers KV Storage Edit | 创建或复用 KV，并绑定到项目 |
-| Account | Cloudflare Pages Edit | 创建、更新 Pages 项目，上传 `_worker.js`，写入 Secret 和绑定 |
+| Account | Cloudflare Pages Edit | 创建、更新 Pages 项目，上传 `_worker.js`，写入变量和绑定 |
 | Account | Account Settings Read | 读取账户信息和 `workers.dev` 子域 |
 | Zone | Workers Routes Edit | 绑定 Workers 自定义域名，迁移旧 Route |
 | Zone | DNS Edit | 创建 Pages 自定义域名所需的 DNS 记录，清理旧占位记录 |
@@ -107,7 +107,7 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 ### 使用一键部署工具
 
-1. 打开 [云端一键部署工具](https://cfdeployer.sigoan.eu.cc/)。
+1. 打开 [云端一键部署工具](https://cfpanel.sevelin.dpdns.org/)。
 2. 填入刚创建的 Cloudflare API Token，点击 **验证并加载账户**。
 3. 选择账户；需要自定义域名时再选择 Zone，不选 Zone 则使用 `workers.dev` 或 `pages.dev`。
 4. 选择 **Workers** 或 **Pages**，再选择新建项目或更新已有项目。更新已有项目时，UUID、ADMIN_SECRET、KV 留空表示保留原值。
@@ -119,7 +119,7 @@ Workers 与 Pages 共用同一份 CFPulse 源码，KV 绑定名均为 `KV`，Sec
 
 - 随机项目名和 UUID
 - KV 创建或复用，绑定名固定为 `KV`
-- `UUID`、`ADMIN_SECRET` 使用 Secret 保存
+- `UUID` 使用文本变量保存（后台可见），`ADMIN_SECRET` 使用 Secret 保存
 - Workers 的 `workers.dev`、Cron 和 Custom Domain 绑定
 - Pages 的 `_worker.js` 上传和自定义域名绑定
 - 部署日志与结果验证
@@ -128,7 +128,7 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 
 ## 方式二：AI 智能部署（Muse / Codex 等）
 
-云端一键部署工具是网页里填 Token 点按钮；AI 智能部署是同一套自动化交给 AI 执行：仓库内置部署脚本 [`scripts/ai-deploy.mjs`](scripts/ai-deploy.mjs)，AI 只需要运行一条命令，脚本自动完成创建 KV、写入 Secret、设置 Cron、绑定域名和部署验证。Muse、Codex、Muse、Cursor 等能执行命令的 AI 都可以。
+云端一键部署工具是网页里填 Token 点按钮；AI 智能部署是同一套自动化交给 AI 执行：仓库内置部署脚本 [`scripts/ai-deploy.mjs`](scripts/ai-deploy.mjs)，AI 只需要运行一条命令，脚本自动完成创建 KV、写入变量、设置 Cron、绑定域名和部署验证。Muse、Codex、Muse、Cursor 等能执行命令的 AI 都可以。
 
 ### Muse 用户（新的 Muse 环境）
 
@@ -141,7 +141,7 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 2. 按[方式一的权限表](#先创建-cloudflare-api-token)在 Cloudflare 控制台创建一个 API Token（右上角头像 → My Profile → API Tokens → Create Token → Create Custom Token），复制备用，只显示一次。
 3. Muse 弹出安全连接卡时，把 Token 粘进去提交。Token 进入 Muse 安全存储，不进聊天记录，Muse 本身看不到它的值。
 
-之后 Muse 自动完成验证 Token、识别账号、拉最新源码、创建 KV、生成 UUID 和管理口令、以 Secret 写入、设置 Cron、绑定 Custom Domain、验证根路径和订阅节点数，最后交付访问地址和凭据。中间弹出的授权确认点批准即可。以后更新直接说“更新 CFPulse 到最新版，保留原配置”，不用再建 Token。
+之后 Muse 自动完成验证 Token、识别账号、拉最新源码、创建 KV、生成 UUID 和管理口令、以文本变量/Secret 写入、设置 Cron、绑定 Custom Domain、验证根路径和订阅节点数，最后交付访问地址和凭据。中间弹出的授权确认点批准即可。以后更新直接说“更新 CFPulse 到最新版，保留原配置”，不用再建 Token。
 
 ### Codex / Cursor 等本地 AI 用户
 
@@ -166,9 +166,9 @@ Token 已通过环境变量 CLOUDFLARE_API_TOKEN 提供，不要让我把 Token 
 
 - 验证 Token，自动识别 Cloudflare 账号
 - 随机生成项目名、UUID 和管理口令，凭据写入本地 `.cfpulse-credentials.txt`（权限 600）
-- 创建 KV 并绑定为 `KV`，UUID / ADMIN_SECRET 以 Secret 保存
+- 创建 KV 并绑定为 `KV`，UUID 以文本变量保存（后台可见）、ADMIN_SECRET 以 Secret 保存
 - Workers 版：上传源码、设置每 20 分钟 Cron、启用 workers.dev
-- Pages 版：创建项目、配置 Production/Preview 的 Secret 与 KV、Direct Upload 部署
+- Pages 版：创建项目、配置 Production/Preview 的变量与 KV、Direct Upload 部署
 - 绑定自定义域名（Workers 用 Custom Domain 直接绑定，不用 Route）
 - 验证根路径 200、订阅可生成并报告节点数
 
@@ -180,7 +180,7 @@ Token 已通过环境变量 CLOUDFLARE_API_TOKEN 提供，不要让我把 Token 
 | `--name my-cfpulse` | 指定项目名，默认随机生成 |
 | `--zone example.com` | 在该 Zone 下绑定随机子域 `项目名.example.com` |
 | `--domain node.example.com` | 绑定指定自定义域名 |
-| `--update --name 已有项目名` | 更新已有项目，保留原 KV、UUID 和 Secret |
+| `--update --name 已有项目名` | 更新已有项目，保留原 KV、UUID 和变量 |
 | `--latest` | 忽略仓库内源码，拉取 GitHub main 最新 `worker.js` |
 | `--check` | 只验证 Token 和账号，不部署 |
 
@@ -232,11 +232,11 @@ powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
 5. 脚本自动完成：识别账号 → 创建 KV → 生成 UUID（文本变量，后台可见）与 ADMIN_SECRET → 下载最新源码并校验 → 部署 → 绑定 workers.dev / pages.dev 与自定义域名 → `/healthz` 验证。
 6. 输出管理地址和订阅地址，凭据保存到本地 `cfpulse-credentials-<名称>.txt`，保存后请删除该文件，不要转发完整订阅地址。
 
-注意：网页授权没有 DNS 权限，Pages 版绑定自定义域名时 CNAME 可能需要手动添加，脚本会明确提示记录类型、名称、目标和代理开关；用 API Token 授权则全自动。Workers 版自定义域名由 Cloudflare 自动建 DNS 和证书，网页授权即可完成。
+注意：Pages 版绑定自定义域名时脚本会通过 cf 命令自动创建 CNAME（网页授权会再弹一次授权）；自动创建失败时脚本会明确提示手动添加的记录类型、名称、目标和代理开关。Workers 版自定义域名由 Cloudflare 自动建 DNS 和证书，网页授权即可完成。
 
 ## 方式三：Cloudflare 页面部署 Workers
 
-仓库根目录就是 Workers 项目，不需要进入子目录。按下面顺序做，避免代码先上线但 KV、Secret 还没绑定的中间状态。
+仓库根目录就是 Workers 项目，不需要进入子目录。按下面顺序做，避免代码先上线但 KV、变量还没绑定的中间状态。
 
 1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)。
 2. 创建 KV：进入 **Storage & Databases → KV → Create namespace**，名称可填 `cfpulse-kv`。
@@ -245,7 +245,7 @@ powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
    - Variable name：`KV`
    - KV namespace：选择刚创建的命名空间
 5. 进入 **Settings → Variables and Secrets**，添加：
-   - Secret `UUID`：必填，自己生成一个随机 UUID。
+   - 文本变量 `UUID`：必填，自己生成一个随机 UUID（文本保存，后台可见）。
    - Secret `ADMIN_SECRET`：可选，独立管理口令，至少 8 位，不能与 UUID 相同。
 6. 点击 **Edit code**，删除默认代码，把本仓库根目录 [`worker.js`](worker.js) 全文粘贴进去，点击 **Deploy**。
 7. 可选：进入 **Settings → Domains & Routes → Add → Custom Domain**，把域名直接绑定到 Worker。不要用 Worker Route 代替 Custom Domain。
@@ -267,12 +267,12 @@ Pages 不需要单独源码目录，直接使用仓库根目录的 [`cfpulse-pag
    - KV namespace：选择刚创建的命名空间
    - Production 和 Preview 如都使用，分别绑定；正式部署不需要为了部署专门创建 Preview KV。
 8. 进入 **Settings → Variables and Secrets**，添加：
-   - Secret `UUID`：必填。
+   - 文本变量 `UUID`：必填（文本保存，后台可见）。
    - Secret `ADMIN_SECRET`：可选，独立管理口令。
 9. 进入 **Settings → Runtime**，确认：
    - Compatibility date：`2026-12-23` 或更新日期
    - Compatibility flags：包含 `nodejs_compat`
-10. 重新部署 Pages 项目，使 KV、Secret 和 Runtime 设置生效。Direct Upload 项目在 **Deployments** 中重新上传 `cfpulse-pages.zip`，或使用最新部署的 **Retry deployment**；只改设置不重新部署不会生效。
+10. 重新部署 Pages 项目，使 KV、变量和 Runtime 设置生效。Direct Upload 项目在 **Deployments** 中重新上传 `cfpulse-pages.zip`，或使用最新部署的 **Retry deployment**；只改设置不重新部署不会生效。
 11. 可选：进入 **Custom domains → Set up a domain**，绑定自己的域名。
 12. 打开 Pages 域名或自定义域名，输入 UUID 或独立管理口令进入面板。
 
@@ -298,12 +298,12 @@ binding = "KV"
 id = "你的 KV Namespace ID"
 ```
 
-先部署一次创建 Worker，再设置 Secret，最后重新部署使 Secret 生效：
+先部署一次创建 Worker，再设置变量，最后重新部署使变量生效（UUID 用文本变量、后台可见；ADMIN_SECRET 用 Secret）：
 
 ```bash
 npx wrangler deploy
-npx wrangler secret put UUID
 npx wrangler secret put ADMIN_SECRET
+# UUID 请在后台 Settings → Variables 添加为文本变量（后台可见）
 npx wrangler deploy
 ```
 
@@ -320,7 +320,7 @@ git pull
 npx wrangler deploy
 ```
 
-更新代码不会自动删除 KV 配置和 Secret。
+更新代码不会自动删除 KV 配置和变量。
 
 ## 方式六：命令行部署 Pages
 
@@ -365,7 +365,6 @@ id = "你的 KV Namespace ID"
 npx wrangler login
 npx wrangler whoami
 npx wrangler pages project create cfpulse-pages --production-branch main
-npx wrangler pages secret put UUID --project-name cfpulse-pages
 npx wrangler pages secret put ADMIN_SECRET --project-name cfpulse-pages
 npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ```
@@ -405,7 +404,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 **进阶模式**展开完整控制：
 
 - 节点池：上限留空为全量不限（也可填正整数封顶、填 0 同样全量不限），亚太优先填满、北美欧洲中转不超过 25%、其他地区不超过 10%，空位由官方随机优选补满；汇聚源是主力，兜底源只在池子不够时才抓。
-- 连接形态：ECH 默认开启并注入全部 TLS 节点，TLS 分片按客户端与节点类别差异化下发，桌面端不带分片；ProxyIP 就近匹配，SOCKS5 兜底可选。
+- 连接形态：ECH 默认开启并注入全部 TLS 节点，统一订阅形态固定 path=/?ed=2048、fp=chrome、无 TLS 分片；ProxyIP 就近匹配，SOCKS5 兜底可选。
 - 优选源、兜底源、自定义优选域名和地区配额全部可调，保存即生效。
 - 路径配置、出站签名、高级控制、网络测试和系统状态一应俱全。
 
@@ -450,7 +449,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 回滚到上一版：
 
 1. Workers：把备份的旧版 `worker.js` 重新部署（`npx wrangler deploy` 或在控制台粘贴旧代码部署）；Pages：重新上传备份的旧版 `cfpulse-pages.zip` 或旧版 `_worker.js`。
-2. 如更新时改过面板配置，把备份的 KV `config` 写回；只回滚代码时不要动 KV 和 Secret。
+2. 如更新时改过面板配置，把备份的 KV `config` 写回；只回滚代码时不要动 KV 和变量。
 3. UUID 未更换时，旧订阅、旧节点和旧管理入口继续可用，不需要重新导入。
 4. 回滚后按“部署后检查”重新验证面板登录、订阅更新和节点连接。
 - 更换 UUID 后，旧订阅、旧节点和旧管理入口会失效，必须重新导入订阅。
@@ -459,7 +458,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 
 ### 打开域名显示 1101
 
-请求已经到达 Worker，但脚本执行异常。先检查 Compatibility date、`nodejs_compat`、KV 绑定名是否为 `KV`、`UUID` Secret 是否存在，再到 Worker 的 **Logs** 查看最新异常。
+请求已经到达 Worker，但脚本执行异常。先检查 Compatibility date、`nodejs_compat`、KV 绑定名是否为 `KV`、`UUID` 变量是否存在，再到 Worker 的 **Logs** 查看最新异常。
 
 ### 打开域名显示 522
 
@@ -467,11 +466,11 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 
 ### 能打开面板，但配置保存失败
 
-优先检查 KV 是否绑定、绑定名是否严格为 `KV`。Pages 修改绑定或 Secret 后必须重新部署才会生效。
+优先检查 KV 是否绑定、绑定名是否严格为 `KV`。Pages 修改绑定或变量后必须重新部署才会生效。
 
 ### UUID 无效
 
-确认输入的是部署时设置的 `UUID` Secret，不是项目名、KV ID 或管理口令。更换过 UUID 时，旧订阅和旧管理入口都会失效。
+确认输入的是部署时设置的 `UUID`，不是项目名、KV ID 或管理口令。更换过 UUID 时，旧订阅和旧管理入口都会失效。
 
 ### Pages 上传后打开是空白或 404
 
@@ -491,7 +490,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 
 | 变量 | 说明 |
 | --- | --- |
-| `UUID` | 必填，登录口令与节点凭据，请用 Secret 保存 |
+| `UUID` | 必填，登录口令与节点凭据，用文本变量保存（后台可见） |
 | `ADMIN_SECRET` | 可选，独立管理口令，也可在面板设置 |
 | `TROJAN_PASSWORD` | 可选，Trojan 密码，不填使用 UUID |
 | `DOMAIN` | 可选，指定域名，不填自动使用访问域名 |
@@ -502,7 +501,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 | `CFIP_URL` | 可选，汇聚模式 IP 列表 URL |
 | `GENERATOR_URL` / `SUB` | 可选，生成器模式域名 |
 | `PROXYIP` | 可选，预填 ProxyIP 列表 |
-| `SOCKS5` | 可选，SOCKS5 兜底地址 |
+| `SOCKS` | 可选，SOCKS5 兜底地址 |
 
 ### 高级变量
 
@@ -520,7 +519,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 
 - UUID 同时出现在订阅地址中，拿到订阅的人可能进入面板。建议设置独立管理口令，确认能登录后开启严格模式。
 - UUID、管理地址、订阅地址、API Token 不要发到公开聊天、Issue 或仓库。
-- 怀疑 UUID 泄露时，立即更换 `UUID` Secret，重新部署并重新导入订阅。
+- 怀疑 UUID 泄露时，立即更换 `UUID` 变量，重新部署并重新导入订阅。
 - 忘记独立管理口令时，可在 Cloudflare 后台重设 `ADMIN_SECRET`，或把 KV `config` 中的 `adminStrict` 改为 `false` 恢复旧入口。
 - 默认优选源、生成器和预置 ProxyIP 为第三方服务；不需要时可在面板关闭或替换。
 
@@ -533,7 +532,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 ## 相关链接
 
 - CFPulse 源项目：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)（Fork 后请保留此链接，方便找回源项目与最新版本）
-- 云端一键部署工具：[cfdeployer.sigoan.eu.cc](https://cfdeployer.sigoan.eu.cc/)
+- 云端一键部署工具：[cfpanel.sevelin.dpdns.org](https://cfpanel.sevelin.dpdns.org/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
 ## 参考与致谢
