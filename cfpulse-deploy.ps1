@@ -57,7 +57,10 @@ function CfJson($Method, $Path, $Body) {
 }
 
 function CfMultipart($Method, $Path, [string[]]$FormArgs) {
-  $out = & curl.exe -s -X $Method "$Api$Path" -H "Authorization: Bearer $(Clean-Token $script:AuthToken)" @FormArgs
+  # --ssl-no-revoke: Windows curl uses Schannel, whose cert revocation check
+  # often fails behind proxies/firewalls with exit 35 (SSL connect error)
+  # even though the API is reachable. -S surfaces the real curl error.
+  $out = & curl.exe -sS --ssl-no-revoke --retry 2 -X $Method "$Api$Path" -H "Authorization: Bearer $(Clean-Token $script:AuthToken)" @FormArgs
   if ($LASTEXITCODE -ne 0) { throw "curl $Method $Path exit code $LASTEXITCODE" }
   $res = (@($out) -join "`n") | ConvertFrom-Json
   if ($res.success -eq $false) {
