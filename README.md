@@ -5,7 +5,7 @@
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/lucas8864/CFPulse?style=social)](https://github.com/lucas8864/CFPulse)
 
-**快速开始：** [云端一键部署](https://cfdeployer.sigoan.eu.cc/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
+**快速开始：** [云端一键部署](https://cfdeployer.sigoan.eu.cc/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [Windows 11 脚本部署](#windows-11-脚本部署powershell) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
 
 <details>
 <summary>目录</summary>
@@ -15,6 +15,7 @@
 - [部署方式怎么选](#部署方式怎么选)
 - [方式一：云端一键部署工具](#方式一云端一键部署工具)
 - [方式二：AI 智能部署](#方式二ai-智能部署muse--codex-等)
+- [Windows 11 脚本部署](#windows-11-脚本部署powershell)
 - [首次使用](#首次使用)
 - [面板功能一览](#面板功能一览)
 - [部署后检查](#部署后检查)
@@ -70,6 +71,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 方式一：云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV、Secret 和域名 |
 | 方式二：AI 智能部署 | 想让 AI 全程代劳 | Workers 版有 | 把仓库交给 Muse、Codex 等 AI 智能体，一句话完成部署、验证和故障排查 |
+| Windows 11 脚本部署 | Windows 用户想一条命令装好 | Workers 版有 | PowerShell 在线执行或本地运行 `cfpulse-deploy.ps1`，网页授权或 API Token 二选一 |
 | 方式三：页面部署 Workers | 正式长期使用 | 有 | 在 Cloudflare 控制台粘贴 `worker.js`，仓库根目录就是 Workers 项目，推荐 |
 | 方式四：页面部署 Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
 | 方式五：命令行部署 Workers | 熟悉 Wrangler | 有 | 克隆仓库后用 Wrangler 部署和更新 |
@@ -197,6 +199,40 @@ node scripts/ai-deploy.mjs --zone example.com
 - AI 说“部署成功”后，自己打开访问地址确认面板和订阅可用。
 
 **云端工具点按钮，AI 一条命令。别人给你脚本让你自己装，CFPulse 让 AI 替你装好、验好、维护好。这就是高度不同。**
+
+## Windows 11 脚本部署（PowerShell）
+
+Windows 11 用户不用克隆仓库、不用装 Wrangler，一条命令完成部署。脚本 [`cfpulse-deploy.ps1`](cfpulse-deploy.ps1) 已实机测试通过。
+
+### 在线执行（不下载到本地）
+
+打开 PowerShell，粘贴运行：
+
+```powershell
+irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/cfpulse-deploy.ps1 | iex
+```
+
+### 本地安装执行
+
+先下载脚本到当前目录，再运行：
+
+```powershell
+irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/cfpulse-deploy.ps1 -OutFile cfpulse-deploy.ps1
+powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
+```
+
+也可以在 GitHub 仓库根目录直接下载 `cfpulse-deploy.ps1` 后，用上面第二条命令本地运行。
+
+### 脚本流程
+
+1. 选择授权方式：`1` 网页授权（默认，浏览器登录 Cloudflare，需 Node.js，脚本会调用 Wrangler 登录）；`2` API Token（脚本自动打开预填权限的 Token 创建页，创建后粘贴回来，权限含 Workers Scripts / KV / Pages 编辑、账户设置读取、Workers 路由编辑、DNS 编辑、Zone 读取）。
+2. 选择部署类型：`1` Workers（默认，含 Cron 每 20 分钟预热）；`2` Pages。
+3. 输入部署名，或回车使用随机名。
+4. 选择自定义域名：回车跳过（只用 workers.dev / pages.dev）；`1` 自动用 `部署名.根域名`；`2` 自定义输入 `name.根域名` 格式（根域名单独绑定会被拦截）。
+5. 脚本自动完成：识别账号 → 创建 KV → 生成 UUID（文本变量，后台可见）与 ADMIN_SECRET → 下载最新源码并校验 → 部署 → 绑定 workers.dev / pages.dev 与自定义域名 → `/healthz` 验证。
+6. 输出管理地址和订阅地址，凭据保存到本地 `cfpulse-credentials-<名称>.txt`，保存后请删除该文件，不要转发完整订阅地址。
+
+注意：网页授权没有 DNS 权限，Pages 版绑定自定义域名时 CNAME 可能需要手动添加，脚本会明确提示记录类型、名称、目标和代理开关；用 API Token 授权则全自动。Workers 版自定义域名由 Cloudflare 自动建 DNS 和证书，网页授权即可完成。
 
 ## 方式三：Cloudflare 页面部署 Workers
 
