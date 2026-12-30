@@ -56,18 +56,67 @@ function CfJson($Method, $Path, $Body) {
   return $res.result
 }
 
-function CfMultipart($Method, $Path, [string[]]$FormArgs) {
-  # --ssl-no-revoke: Windows curl uses Schannel, whose cert revocation check
-  # often fails behind proxies/firewalls with exit 35 (SSL connect error)
-  # even though the API is reachable. -S surfaces the real curl error.
-  $out = & curl.exe -sS --ssl-no-revoke --retry 2 -X $Method "$Api$Path" -H "Authorization: Bearer $(Clean-Token $script:AuthToken)" @FormArgs
-  if ($LASTEXITCODE -ne 0) { throw "curl $Method $Path exit code $LASTEXITCODE" }
-  $res = (@($out) -join "`n") | ConvertFrom-Json
-  if ($res.success -eq $false) {
-    $msg = ($res.errors | ForEach-Object { "$($_.code) $($_.message)" }) -join "; "
-    throw "$Method $Path -> $msg"
+function CfMultipart($Method, $Path, $Parts) {
+  # Do NOT use curl.exe here. Evidence: every Invoke-RestMethod call in this
+  # script (accounts, KV create) succeeds, only curl.exe died with exit 35
+  # (SSL connect error), and --ssl-no-revoke did not help. Root cause:
+  # curl.exe ignores the Windows system proxy (e.g. Clash) and connects
+  # direct to api.cloudflare.com, where the TLS handshake gets reset;
+  # .NET (Invoke-RestMethod) uses the system proxy and works. So send
+  # multipart through .NET HttpClient too: same proxy, same TLS stack as
+  # the requests that already succeed. Works on Windows PowerShell 5.1
+  # (Invoke-RestMethod -Form only exists in PowerShell 6+).
+  Add-Type -AssemblyName System.Net.Http
+  $lastErr = $null
+  for ($attempt = 1; $attempt -le 2; $attempt++) {
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.UseProxy = $true
+    $handler.DefaultProxyCredentials = [Net.CredentialCache]::DefaultCredentials
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromMinutes(5)
+    $client.DefaultRequestHeaders.Authorization =
+      New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", (Clean-Token $script:AuthToken))
+    $content = New-Object System.Net.Http.MultipartFormDataContent
+    foreach ($part in $Parts) {
+      if ($part.File) {
+        $bytes = [IO.File]::ReadAllBytes([string]$part.File)
+        $fc = New-Object System.Net.Http.ByteArrayContent -ArgumentList (,$bytes)
+        if ($part.ContentType) {
+          $fc.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse([string]$part.ContentType)
+        }
+        $content.Add($fc, [string]$part.Name, [string]$part.FileName)
+      } else {
+        $sc = New-Object System.Net.Http.StringContent([string]$part.Value, [Text.Encoding]::UTF8)
+        if ($part.ContentType) {
+          $sc.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse([string]$part.ContentType)
+        }
+        $content.Add($sc, [string]$part.Name)
+      }
+    }
+    $req = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($Method)), "$Api$Path")
+    $req.Content = $content
+    try {
+      $resp = $client.SendAsync($req).GetAwaiter().GetResult()
+      $text = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+      $status = [int]$resp.StatusCode
+      $resp.Dispose()
+    } catch {
+      $e = $_.Exception
+      while ($e.InnerException) { $e = $e.InnerException }
+      $lastErr = $e.Message
+      $req.Dispose(); $client.Dispose(); $handler.Dispose()
+      if ($attempt -lt 2) { Start-Sleep -Seconds 3; continue }
+      throw "$Method $Path -> $lastErr"
+    }
+    $req.Dispose(); $client.Dispose(); $handler.Dispose()
+    try { $res = $text | ConvertFrom-Json }
+    catch { throw "$Method $Path -> HTTP $status non-JSON response: $($text.Substring(0, [Math]::Min(300, $text.Length)))" }
+    if ($res.success -eq $false) {
+      $msg = ($res.errors | ForEach-Object { "$($_.code) $($_.message)" }) -join "; "
+      throw "$Method $Path -> HTTP $status $msg"
+    }
+    return $res.result
   }
-  return $res.result
 }
 
 function Get-WebAuthToken {
@@ -184,7 +233,7 @@ $code = Get-Content $codeFile -Raw
 if ($code.Length -lt 10000 -or ($code -notmatch "CFPULSE_VERSION" -and $code -notmatch "__sfx")) {
   Fail "Source validation failed, stopped."
 }
-Log "Source OK, $($code.Length) bytes."
+Log "Source OK, $((Get-Item $codeFile).Length) bytes."
 
 # ---------- KV ----------
 $kvTitle = "$Name-kv"
@@ -211,8 +260,8 @@ if ($Type -eq "worker") {
   $metaFile = Join-Path $env:TEMP "cfpulse-metadata.json"
   [IO.File]::WriteAllText($metaFile, $metadata)
   CfMultipart "PUT" "/accounts/$AccountId/workers/scripts/$Name" @(
-    "-F", "metadata=@$metaFile;type=application/json",
-    "-F", "worker.js=@$codeFile;type=application/javascript+module"
+    @{ Name = "metadata"; File = $metaFile; FileName = "metadata.json"; ContentType = "application/json" },
+    @{ Name = "worker.js"; File = $codeFile; FileName = "worker.js"; ContentType = "application/javascript+module" }
   ) | Out-Null
   Log "Worker uploaded (UUID plain_text, visible in dashboard)."
   CfJson "PUT" "/accounts/$AccountId/workers/scripts/$Name/schedules" @(@{ cron = "*/20 * * * *" }) | Out-Null
@@ -252,10 +301,10 @@ if ($Type -eq "worker") {
   # putting it in the asset manifest serves it as a static file instead.
   $manifest = "{}"
   CfMultipart "POST" "/accounts/$AccountId/pages/projects/$Name/deployments" @(
-    "-F", "_worker.js=@$codeFile;type=application/javascript",
-    "-F", "manifest=$manifest",
-    "-F", "branch=main",
-    "-F", "commit_dirty=true"
+    @{ Name = "_worker.js"; File = $codeFile; FileName = "_worker.js"; ContentType = "application/javascript" },
+    @{ Name = "manifest"; Value = $manifest },
+    @{ Name = "branch"; Value = "main" },
+    @{ Name = "commit_dirty"; Value = "true" }
   ) | Out-Null
   Log "Pages deployed (no Cron on Pages, pool refreshes on sub requests)."
   $baseUrl = "https://$Name.pages.dev"
