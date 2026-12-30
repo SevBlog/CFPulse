@@ -72,7 +72,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 方式一：云端一键部署工具 | 想最快部署 | Workers 版有 | Web 页面填写 Cloudflare API Token，自动创建项目、UUID、KV 和域名 |
 | 方式二：AI 智能部署 | 想让 AI 全程代劳 | Workers 版有 | 把仓库交给 Muse、Codex 等 AI 智能体，一句话完成部署、验证和故障排查 |
-| Windows 11 脚本部署 | Windows 用户想一条命令装好 | Workers 版有 | PowerShell 在线执行或本地运行 `cfpulse-deploy.ps1`，网页授权或 API Token 二选一 |
+| Windows 11 脚本部署 | Windows 用户想一条命令装好 | Workers 版有 | PowerShell 在线执行或本地运行 `scripts/cfpulse-deploy.ps1`，网页授权或 API Token 二选一 |
 | 方式三：页面部署 Workers | 正式长期使用 | 有 | 在 Cloudflare 控制台粘贴 `worker.js`，仓库根目录就是 Workers 项目，推荐 |
 | 方式四：页面部署 Pages | 想用 Pages 自定义域名 | 无 | 下载 `cfpulse-pages.zip`，直接拖到 Cloudflare Pages 上传 |
 | 方式五：命令行部署 Workers | 熟悉 Wrangler | 有 | 克隆仓库后用 Wrangler 部署和更新 |
@@ -203,14 +203,14 @@ node scripts/ai-deploy.mjs --zone example.com
 
 ## Windows 11 脚本部署（PowerShell）
 
-Windows 11 用户不用克隆仓库、不用装 Wrangler，一条命令完成部署。脚本 [`cfpulse-deploy.ps1`](cfpulse-deploy.ps1) 已实机测试通过。
+Windows 11 用户不用克隆仓库、不用装 Wrangler，一条命令完成部署。脚本 [`scripts/cfpulse-deploy.ps1`](scripts/cfpulse-deploy.ps1) 已实机测试通过。
 
 ### 在线执行（不下载到本地）
 
 打开 PowerShell，粘贴运行：
 
 ```powershell
-irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/cfpulse-deploy.ps1 | iex
+irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/scripts/cfpulse-deploy.ps1 | iex
 ```
 
 ### 本地安装执行
@@ -218,11 +218,11 @@ irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/cfpulse-deploy.ps1 
 先下载脚本到当前目录，再运行：
 
 ```powershell
-irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/cfpulse-deploy.ps1 -OutFile cfpulse-deploy.ps1
+irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/scripts/cfpulse-deploy.ps1 -OutFile cfpulse-deploy.ps1
 powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
 ```
 
-也可以在 GitHub 仓库根目录直接下载 `cfpulse-deploy.ps1` 后，用上面第二条命令本地运行。
+也可以在 GitHub 仓库 `scripts/` 目录直接下载 `cfpulse-deploy.ps1` 后，用上面第二条命令本地运行。
 
 ### 脚本流程
 
