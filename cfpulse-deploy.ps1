@@ -4,6 +4,7 @@
 # Cron (Worker), optional custom domain binding, health check.
 # Run: powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
 # Optional: -Type worker|pages  -Name xxx  -Domain cfpulse.example.com
+# Custom domain must be name.<zone> format; root domain alone is rejected.
 #           -Token xxx  -AccountId xxx
 & {
 param(
@@ -331,14 +332,71 @@ try {
 if (-not $Domain) {
   if ($zones.Count -gt 0) {
     Write-Host "Zones in this account: $(($zones | ForEach-Object { $_.name }) -join ', ')"
-    $example = "cfpulse.$($zones[0].name)"
-    $inputDomain = Read-Host "Custom domain, e.g. $example, Enter to skip (use workers.dev/pages.dev only)"
-    $Domain = Normalize-Domain $inputDomain
+    $example = "$Name.$($zones[0].name)"
+    while ($true) {
+      Write-Host "Custom domain:"
+      Write-Host "  Enter. Skip (use workers.dev/pages.dev only)"
+      Write-Host "  1. $example"
+      Write-Host "  2. Custom domain (name.<zone> format)"
+      $domainChoice = (Read-Host "Enter to skip, or 1 / 2").Trim()
+      if (-not $domainChoice) { $Domain = ""; break }
+      if ($domainChoice -eq "1") {
+        if ($zones.Count -eq 1) {
+          $Domain = "$Name.$($zones[0].name)"
+        } else {
+          Write-Host "Select zone:"
+          for ($i = 0; $i -lt $zones.Count; $i++) {
+            Write-Host "  $($i + 1). $Name.$($zones[$i].name)"
+          }
+          $zonePick = (Read-Host "Enter zone number, Enter to skip").Trim()
+          if (-not $zonePick) { $Domain = ""; break }
+          $zoneIndex = 0
+          if (-not [int]::TryParse($zonePick, [ref]$zoneIndex) -or $zoneIndex -lt 1 -or $zoneIndex -gt $zones.Count) {
+            Write-Host "[CFPulse] Invalid zone number: $zonePick" -ForegroundColor Yellow
+            continue
+          }
+          $Domain = "$Name.$($zones[$zoneIndex - 1].name)"
+        }
+        break
+      }
+      if ($domainChoice -eq "2") {
+        while ($true) {
+          $inputDomain = Read-Host "Custom domain in name.<zone> format, e.g. $example (root domain alone not allowed), Enter to skip"
+          $Domain = Normalize-Domain $inputDomain
+          if (-not $Domain) { break }
+          $matchedZone = Find-Zone $Domain $zones
+          if ($matchedZone -and $Domain -eq ([string]$matchedZone.name).ToLower()) {
+            Write-Host "[CFPulse] Root domain $Domain is not allowed. Use name.$Domain format, e.g. $Name.$Domain" -ForegroundColor Yellow
+            $Domain = ""
+            continue
+          }
+          if (-not $matchedZone) {
+            Write-Host "[CFPulse] $Domain is not under any zone in this account. Use name.<zone> format, e.g. $example, or Enter to skip." -ForegroundColor Yellow
+            $Domain = ""
+            continue
+          }
+          break
+        }
+        break
+      }
+      Write-Host "[CFPulse] Invalid choice: $domainChoice (Enter to skip, 1, or 2)" -ForegroundColor Yellow
+    }
   } elseif ($zonesListed) {
     Log "No active zone in this account, skipping custom domain."
   } else {
-    $inputDomain = Read-Host "Custom domain (zone list unavailable), Enter to skip"
-    $Domain = Normalize-Domain $inputDomain
+    while ($true) {
+      Write-Host "Custom domain (zone list unavailable):"
+      Write-Host "  Enter. Skip (use workers.dev/pages.dev only)"
+      Write-Host "  2. Custom domain (name.<zone> format)"
+      $domainChoice = (Read-Host "Enter to skip, or 2").Trim()
+      if (-not $domainChoice) { $Domain = ""; break }
+      if ($domainChoice -eq "2") {
+        $inputDomain = Read-Host "Custom domain in name.<zone> format (root domain alone not allowed), Enter to skip"
+        $Domain = Normalize-Domain $inputDomain
+        break
+      }
+      Write-Host "[CFPulse] Invalid choice: $domainChoice (Enter to skip, or 2)" -ForegroundColor Yellow
+    }
   }
 }
 if ($Domain) {
@@ -352,6 +410,13 @@ if ($Domain) {
     }
     $zoneNames = ($zones | ForEach-Object { $_.name }) -join ", "
     Fail "Domain $Domain is not under any active zone in this account (zones: $zoneNames). Add the zone to Cloudflare first, or rerun and press Enter to skip."
+  }
+  # Root domain alone must never be bound (it would take over the whole
+  # zone). Only name.<zone> subdomains are accepted. This check is after
+  # auth merge, so web auth and API Token auth are both covered,
+  # including -Domain passed as a parameter.
+  if ($Domain -eq ([string]$DomainZone.name).ToLower()) {
+    Fail "Root domain $Domain is not allowed. Use name.$($DomainZone.name) format, e.g. cfpulse.$($DomainZone.name)"
   }
   Log "Custom domain: $Domain (zone $($DomainZone.name))"
   # Preflight conflicts BEFORE deploying, so a taken hostname fails
