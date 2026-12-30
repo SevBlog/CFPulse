@@ -1,6 +1,6 @@
 # CFPulse
 
-![Version](https://img.shields.io/badge/version-v1.3.3-blue)
+![Version](https://img.shields.io/badge/version-v1.3.4-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/lucas8864/CFPulse?style=social)](https://github.com/lucas8864/CFPulse)
@@ -64,7 +64,7 @@ flowchart LR
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
 
-当前版本：**v1.3.3**
+当前版本：**v1.3.4**
 
 ## 部署方式怎么选
 
@@ -522,12 +522,14 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 | `UP_BATCH` | 上行合包开关，填 `1/true/yes/on` 开 |
 | `XHTTP_PADDING` | xhttp 填充开关，填 `1/true/yes/on` 开 |
 | `XHTTP_XMUX` | xhttp xmux 开关，填 `1/true/yes/on` 开 |
+| `DATA_BUDGET_MB` | 单会话流量上限（MB，上下行合计），默认 `2048`，填 `0` 不限；面板高级控制里也可改 |
 
 ## 安全提示
 
 - UUID 同时出现在订阅地址中，拿到订阅的人可能进入面板。建议设置独立管理口令，确认能登录后开启严格模式。
 - UUID、管理地址、订阅地址、API Token 不要发到公开聊天、Issue 或仓库。
 - 怀疑 UUID 泄露时，立即更换 `UUID` 变量，重新部署并重新导入订阅。
+- 内置防滥用：拨号目标为私有/保留地址（含云元数据地址）时直接拒绝；单会话流量默认上限 2048MB，超限自动断开。
 - 忘记独立管理口令时，可在 Cloudflare 后台重设 `ADMIN_SECRET`，或把 KV `config` 中的 `adminStrict` 改为 `false` 恢复旧入口。
 - 默认优选源、生成器和预置 ProxyIP 为第三方服务；不需要时可在面板关闭或替换。
 
