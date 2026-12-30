@@ -1,13 +1,16 @@
 # CFPulse Windows 11 auto deploy script
 # Default web auth (Wrangler OAuth login to Cloudflare), fallback API Token.
-# Auto: account detect, KV create, UUID/ADMIN_SECRET, Worker/Pages deploy, Cron (Worker), health check.
+# Auto: account detect, KV create, UUID/ADMIN_SECRET, Worker/Pages deploy,
+# Cron (Worker), optional custom domain binding, health check.
 # Run: powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
-# Optional: -Type worker|pages  -Name xxx  -Token xxx  -AccountId xxx
+# Optional: -Type worker|pages  -Name xxx  -Domain cfpulse.example.com
+#           -Token xxx  -AccountId xxx
 & {
 param(
   [ValidateSet("worker", "pages", "")]
   [string]$Type = "",
   [string]$Name = "",
+  [string]$Domain = "",
   [string]$Token = "",
   [string]$AccountId = ""
 )
@@ -167,6 +170,103 @@ function Get-TokenAuth {
   finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
+function Normalize-Domain($d) {
+  if (-not $d) { return "" }
+  $s = ([string]$d).Trim().ToLower()
+  $s = $s -replace '^https?://', ''
+  $s = ($s -split '/')[0]
+  $s = $s.TrimEnd('.')
+  return $s
+}
+
+function Find-Zone($DomainName, $Zones) {
+  # Longest suffix match wins (sub.example.com zone beats example.com zone).
+  $bestZone = $null
+  foreach ($z in @($Zones)) {
+    $zn = ([string]$z.name).ToLower()
+    if ($DomainName -eq $zn -or $DomainName.EndsWith(".$zn")) {
+      if (-not $bestZone -or $zn.Length -gt ([string]$bestZone.name).Length) { $bestZone = $z }
+    }
+  }
+  return $bestZone
+}
+
+function Get-DnsRecordsSafe($ZoneId, $DomainName) {
+  # Returns record array, or $null when DNS cannot be read. Web auth
+  # (Wrangler OAuth) has no DNS scope, so a read failure must not abort
+  # the deploy; the bind call itself then decides.
+  try {
+    $records = CfJson "GET" "/zones/$ZoneId/dns_records?name=$([uri]::EscapeDataString($DomainName))&per_page=100" $null
+    return @($records)
+  } catch { return $null }
+}
+
+function Bind-WorkerDomain($AccountId, $Name, $DomainName, $ZoneId) {
+  # Remove the old Route-era AAAA 100:: placeholder if present and
+  # readable; a real A/AAAA/CNAME conflict was already rejected in
+  # preflight, and the PUT below errors out on anything left over.
+  $records = Get-DnsRecordsSafe $ZoneId $DomainName
+  if ($null -ne $records) {
+    foreach ($r in $records) {
+      if ($r.type -eq "AAAA" -and $r.content -eq "100::") {
+        try {
+          CfJson "DELETE" "/zones/$ZoneId/dns_records/$($r.id)" $null | Out-Null
+          Log "Removed old placeholder DNS: AAAA $DomainName -> 100::"
+        } catch { Log "Could not remove placeholder DNS (no DNS permission), trying bind anyway." }
+      }
+    }
+  }
+  # Custom Domain: Cloudflare auto-creates the DNS record and cert.
+  CfJson "PUT" "/accounts/$AccountId/workers/domains" @{
+    zone_id     = $ZoneId
+    hostname    = $DomainName
+    service     = $Name
+    environment = "production"
+  } | Out-Null
+  Log "Custom domain bound: $DomainName -> Worker $Name"
+}
+
+function Bind-PagesDomain($AccountId, $Name, $DomainName, $ZoneId) {
+  # Step 1: attach domain to the Pages project (skip if already there).
+  $attached = $false
+  try {
+    $domains = @(CfJson "GET" "/accounts/$AccountId/pages/projects/$Name/domains" $null)
+    foreach ($d in $domains) { if ($d.name -eq $DomainName) { $attached = $true } }
+  } catch { }
+  if (-not $attached) {
+    CfJson "POST" "/accounts/$AccountId/pages/projects/$Name/domains" @{ name = $DomainName } | Out-Null
+    Log "Custom domain attached to Pages project: $DomainName"
+  } else {
+    Log "Custom domain already attached to Pages project: $DomainName"
+  }
+  # Step 2: the Pages API does NOT create DNS (dashboard does). Create
+  # the proxied CNAME ourselves; needs Zone DNS Edit. Web auth has no
+  # DNS scope, so on failure report the exact manual record instead of
+  # pretending the domain works.
+  $target = "$Name.pages.dev"
+  $records = Get-DnsRecordsSafe $ZoneId $DomainName
+  if ($null -ne $records) {
+    foreach ($r in $records) {
+      if ($r.type -eq "CNAME" -and $r.content -eq $target) {
+        Log "Pages DNS already exists: CNAME $DomainName -> $target"
+        return $true
+      }
+    }
+  }
+  try {
+    CfJson "POST" "/zones/$ZoneId/dns_records" @{
+      type = "CNAME"; name = $DomainName; content = $target; ttl = 1; proxied = $true
+    } | Out-Null
+    Log "Pages DNS created: CNAME $DomainName -> $target (proxied)"
+    return $true
+  } catch {
+    Write-Host "[CFPulse] WARNING: domain attached, but CNAME not created: $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "[CFPulse] Add it manually: Cloudflare dashboard -> zone -> DNS -> Add record: Type CNAME, Name $DomainName, Target $target, Proxy ON." -ForegroundColor Yellow
+    Write-Host "[CFPulse] (API Token auth with Zone DNS Edit does this automatically; web auth has no DNS permission.)" -ForegroundColor Yellow
+    return $false
+  }
+}
+
 # ---------- Auth ----------
 $script:AuthToken = $Token
 if (-not $script:AuthToken -and $env:CLOUDFLARE_API_TOKEN) { $script:AuthToken = $env:CLOUDFLARE_API_TOKEN }
@@ -216,6 +316,81 @@ if (-not $Name) {
   if ($inputName) { $Name = $inputName.Trim().ToLower() }
 }
 if ($Name -notmatch '^[a-z0-9][a-z0-9-]*$') { Fail "Name must be lowercase letters, digits, hyphens: $Name" }
+
+# ---------- Custom domain (optional) ----------
+$Domain = Normalize-Domain $Domain
+$DomainZone = $null
+$zones = @()
+$zonesListed = $true
+try {
+  $zones = @(CfJson "GET" "/zones?account.id=$AccountId&status=active&per_page=50" $null)
+} catch {
+  $zonesListed = $false
+  Log "Could not list zones (missing Zone Read permission?): $($_.Exception.Message)"
+}
+if (-not $Domain) {
+  if ($zones.Count -gt 0) {
+    Write-Host "Zones in this account: $(($zones | ForEach-Object { $_.name }) -join ', ')"
+    $example = "cfpulse.$($zones[0].name)"
+    $inputDomain = Read-Host "Custom domain, e.g. $example, Enter to skip (use workers.dev/pages.dev only)"
+    $Domain = Normalize-Domain $inputDomain
+  } elseif ($zonesListed) {
+    Log "No active zone in this account, skipping custom domain."
+  } else {
+    $inputDomain = Read-Host "Custom domain (zone list unavailable), Enter to skip"
+    $Domain = Normalize-Domain $inputDomain
+  }
+}
+if ($Domain) {
+  if ($Domain -notmatch '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') {
+    Fail "Invalid domain: $Domain"
+  }
+  $DomainZone = Find-Zone $Domain $zones
+  if (-not $DomainZone) {
+    if (-not $zonesListed) {
+      Fail "Cannot verify zone for $Domain because listing zones failed (see above). Use API Token auth with Zone Read, or rerun and press Enter to skip custom domain."
+    }
+    $zoneNames = ($zones | ForEach-Object { $_.name }) -join ", "
+    Fail "Domain $Domain is not under any active zone in this account (zones: $zoneNames). Add the zone to Cloudflare first, or rerun and press Enter to skip."
+  }
+  Log "Custom domain: $Domain (zone $($DomainZone.name))"
+  # Preflight conflicts BEFORE deploying, so a taken hostname fails
+  # fast instead of leaving a half-finished deploy. Existing records
+  # are never overwritten.
+  if ($Type -eq "worker") {
+    $existingService = ""
+    try {
+      $existing = @(CfJson "GET" "/accounts/$AccountId/workers/domains?hostname=$([uri]::EscapeDataString($Domain))" $null)
+      foreach ($e in $existing) { if ($e.hostname -eq $Domain) { $existingService = [string]$e.service } }
+    } catch { }
+    if ($existingService -and $existingService -ne $Name) {
+      Fail "$Domain is already bound to Worker $existingService, not overwriting. Pick another domain or unbind it first."
+    }
+    if (-not $existingService) {
+      $records = Get-DnsRecordsSafe $DomainZone.id $Domain
+      if ($null -ne $records) {
+        foreach ($r in $records) {
+          $isPlaceholder = ($r.type -eq "AAAA" -and $r.content -eq "100::")
+          if ((@("A", "AAAA", "CNAME") -contains $r.type) -and -not $isPlaceholder) {
+            Fail "$Domain already has a $($r.type) record ($($r.content)), not overwriting. Delete it first or pick another domain."
+          }
+        }
+      }
+    }
+  } else {
+    $records = Get-DnsRecordsSafe $DomainZone.id $Domain
+    if ($null -ne $records) {
+      foreach ($r in $records) {
+        if ($r.type -eq "CNAME" -and $r.content -ne "$Name.pages.dev") {
+          Fail "$Domain already has CNAME -> $($r.content), not overwriting. Delete it first or pick another domain."
+        }
+        if (@("A", "AAAA") -contains $r.type) {
+          Fail "$Domain already has a $($r.type) record ($($r.content)), not overwriting. Delete it first or pick another domain."
+        }
+      }
+    }
+  }
+}
 
 $Uuid = [guid]::NewGuid().ToString()
 $AdminSecret = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ })
@@ -313,6 +488,29 @@ if ($Type -eq "worker") {
   $baseUrl = "https://$Name.pages.dev"
 }
 
+# ---------- Bind custom domain ----------
+# A bind failure must not lose the deploy: credentials are still
+# printed and saved below, with the workers.dev/pages.dev fallback.
+$domainBound = $false
+$domainDnsOk = $false
+if ($Domain) {
+  try {
+    if ($Type -eq "worker") {
+      Bind-WorkerDomain $AccountId $Name $Domain $DomainZone.id
+      $domainBound = $true
+      $domainDnsOk = $true
+    } else {
+      $domainDnsOk = Bind-PagesDomain $AccountId $Name $Domain $DomainZone.id
+      $domainBound = $true
+    }
+  } catch {
+    Write-Host "[CFPulse] WARNING: custom domain bind failed: $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "[CFPulse] Deploy itself is done; use the fallback URL below, or bind $Domain manually in the dashboard (Workers & Pages -> $Name -> Settings -> Domains & Routes / Custom domains)." -ForegroundColor Yellow
+  }
+}
+$primaryUrl = $baseUrl
+if ($domainBound) { $primaryUrl = "https://$Domain" }
+
 # ---------- Verify ----------
 Log "Waiting and verifying $baseUrl/healthz ..."
 $ok = $false
@@ -323,20 +521,40 @@ for ($i = 0; $i -lt 18; $i++) {
     if ($health.StatusCode -eq 200) { $ok = $true; break }
   } catch { }
 }
+$domainOk = $false
+if ($domainBound -and $domainDnsOk) {
+  Log "Verifying https://$Domain/healthz (cert/DNS can take 1-3 min on Pages) ..."
+  for ($i = 0; $i -lt 12; $i++) {
+    try {
+      $health = Invoke-WebRequest -Uri "https://$Domain/healthz" -UseBasicParsing -TimeoutSec 15
+      if ($health.StatusCode -eq 200) { $domainOk = $true; break }
+    } catch { }
+    Start-Sleep -Seconds 5
+  }
+  if ($domainOk) { Log "Custom domain healthz 200: https://$Domain" }
+  else { Log "Custom domain bound but not answering yet, wait 1-3 min (cert/DNS propagation), fallback URL works meanwhile." }
+}
 Remove-Item $codeFile -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 if ($ok) { Log "Deploy done, healthz 200." } else { Log "Deploy submitted, healthz not up yet, wait 1-2 min then open admin URL." }
-Write-Host "Admin URL: $baseUrl/$Uuid"
-Write-Host "Sub URL: $baseUrl/$Uuid/sub"
+Write-Host "Admin URL: $primaryUrl/$Uuid"
+Write-Host "Sub URL: $primaryUrl/$Uuid/sub"
+if ($domainBound) {
+  Write-Host "Fallback Admin URL: $baseUrl/$Uuid"
+  Write-Host "Fallback Sub URL: $baseUrl/$Uuid/sub"
+}
 Write-Host "UUID: $Uuid"
 Write-Host "ADMIN_SECRET: $AdminSecret"
 $credFile = Join-Path (Get-Location) "cfpulse-credentials-$Name.txt"
 @"
 name=$Name
 type=$Type
-admin=$baseUrl/$Uuid
-sub=$baseUrl/$Uuid/sub
+domain=$Domain
+admin=$primaryUrl/$Uuid
+sub=$primaryUrl/$Uuid/sub
+fallback_admin=$baseUrl/$Uuid
+fallback_sub=$baseUrl/$Uuid/sub
 uuid=$Uuid
 admin_secret=$AdminSecret
 kv_id=$KvId
