@@ -1,8 +1,8 @@
-# CFPulse Windows 11 自动部署脚本
-# 默认网页授权（Wrangler OAuth 登录 Cloudflare），备选 API Token。
-# 自动完成：账号识别、KV 创建、UUID/ADMIN_SECRET 生成、Worker 或 Pages 部署、Cron（Worker）、健康验证。
-# 运行：在 PowerShell 中执行  powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
-# 可选参数：-Type worker|pages  -Name 名称  -Token xxx  -AccountId xxx
+# CFPulse Windows 11 auto deploy script
+# Default web auth (Wrangler OAuth login to Cloudflare), fallback API Token.
+# Auto: account detect, KV create, UUID/ADMIN_SECRET, Worker/Pages deploy, Cron (Worker), health check.
+# Run: powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
+# Optional: -Type worker|pages  -Name xxx  -Token xxx  -AccountId xxx
 & {
 param(
   [ValidateSet("worker", "pages", "")]
@@ -22,7 +22,7 @@ $SourceUrls = @(
 )
 
 function Log($m) { Write-Host "[CFPulse] $m" -ForegroundColor Cyan }
-function Fail($m) { Write-Host "[CFPulse] 失败：$m" -ForegroundColor Red; exit 1 }
+function Fail($m) { Write-Host "[CFPulse] FAILED: $m" -ForegroundColor Red; exit 1 }
 
 function CfJson($Method, $Path, $Body) {
   $headers = @{ Authorization = "Bearer $script:AuthToken" }
@@ -47,7 +47,7 @@ function CfJson($Method, $Path, $Body) {
 
 function CfMultipart($Method, $Path, [string[]]$FormArgs) {
   $out = & curl.exe -s -X $Method "$Api$Path" -H "Authorization: Bearer $script:AuthToken" @FormArgs
-  if ($LASTEXITCODE -ne 0) { throw "curl $Method $Path 退出码 $LASTEXITCODE" }
+  if ($LASTEXITCODE -ne 0) { throw "curl $Method $Path exit code $LASTEXITCODE" }
   $res = $out | ConvertFrom-Json
   if ($res.success -eq $false) {
     $msg = ($res.errors | ForEach-Object { "$($_.code) $($_.message)" }) -join "; "
@@ -57,15 +57,15 @@ function CfMultipart($Method, $Path, [string[]]$FormArgs) {
 }
 
 function Get-WebAuthToken {
-  # 网页授权：调用官方 Wrangler 登录（浏览器打开 Cloudflare 授权页），
-  # 登录后读取 Wrangler 本地保存的 OAuth token 调 API。
+  # Web auth: official Wrangler login (browser opens Cloudflare auth page),
+  # then read Wrangler local OAuth token for API calls.
   $npx = Get-Command npx -ErrorAction SilentlyContinue
   if (-not $npx) {
-    Log "未检测到 Node.js/npx，网页授权需要它。正在打开 Node.js 下载页，装好后重跑；或改选 Token 授权。"
-    Start-Process "https://nodejs.org/zh-cn/download"
+    Log "Node.js/npx not found, web auth needs it. Opening Node.js download page; install and rerun, or choose Token auth."
+    Start-Process "https://nodejs.org/en/download"
     return $null
   }
-  Log "打开浏览器进行 Cloudflare 网页授权（Wrangler 登录）..."
+  Log "Opening browser for Cloudflare web auth (Wrangler login)..."
   & npx --yes wrangler@latest login
   if ($LASTEXITCODE -ne 0) { return $null }
   $cfgPaths = @(
@@ -79,12 +79,12 @@ function Get-WebAuthToken {
       if ($text -match 'oauth_token\s*=\s*"([^"]+)"') { return $Matches[1] }
     }
   }
-  Log "Wrangler 登录完成但没读到 OAuth token，改用 Token 授权。"
+  Log "Wrangler login done but no OAuth token found, switching to Token auth."
   return $null
 }
 
 function Get-TokenAuth {
-  Log "打开 Cloudflare Token 创建页（已预填所需权限），创建后复制 Token 粘贴回来。"
+  Log "Opening Cloudflare Token page (permissions prefilled), create then paste Token back."
   $tpl = "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" +
     "%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D" +
     "%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D" +
@@ -92,20 +92,20 @@ function Get-TokenAuth {
     "%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D" +
     "&accountId=*&zoneId=all&name=CFPulse-Deploy"
   Start-Process $tpl
-  $secure = Read-Host "粘贴 API Token" -AsSecureString
+  $secure = Read-Host "Paste API Token" -AsSecureString
   $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
   try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
   finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
-# ---------- 授权 ----------
+# ---------- Auth ----------
 $script:AuthToken = $Token
 if (-not $script:AuthToken -and $env:CLOUDFLARE_API_TOKEN) { $script:AuthToken = $env:CLOUDFLARE_API_TOKEN }
 if (-not $script:AuthToken) {
-  Write-Host "选择授权方式："
-  Write-Host "  1. 网页授权（默认，浏览器登录 Cloudflare）"
+  Write-Host "Select auth method:"
+  Write-Host "  1. Web auth (default, browser login to Cloudflare)"
   Write-Host "  2. API Token"
-  $choice = Read-Host "输入 1 或 2，直接回车=1"
+  $choice = Read-Host "Enter 1 or 2, Enter=1"
   if ($choice -eq "2") {
     $script:AuthToken = Get-TokenAuth
   } else {
@@ -113,60 +113,60 @@ if (-not $script:AuthToken) {
     if (-not $script:AuthToken) { $script:AuthToken = Get-TokenAuth }
   }
 }
-if (-not $script:AuthToken) { Fail "没有拿到授权凭据。" }
+if (-not $script:AuthToken) { Fail "No auth credential obtained." }
 $script:AuthToken = ($script:AuthToken -replace '[\r\n\s]', '').Trim()
 
-# ---------- 账号 ----------
+# ---------- Account ----------
 if (-not $AccountId -and $env:CLOUDFLARE_ACCOUNT_ID) { $AccountId = $env:CLOUDFLARE_ACCOUNT_ID }
 if (-not $AccountId) {
   $accounts = @(CfJson "GET" "/accounts?per_page=100" $null)
-  if ($accounts.Count -eq 0) { Fail "授权下没有可用账号。" }
+  if ($accounts.Count -eq 0) { Fail "No account available under this auth." }
   if ($accounts.Count -eq 1) {
     $AccountId = $accounts[0].id
-    Log "账号：$($accounts[0].name)"
+    Log "Account: $($accounts[0].name)"
   } else {
     for ($i = 0; $i -lt $accounts.Count; $i++) { Write-Host "  $($i + 1). $($accounts[$i].name)" }
-    $pick = Read-Host "选择账号编号"
+    $pick = Read-Host "Select account number"
     $AccountId = $accounts[[int]$pick - 1].id
   }
 }
 
-# ---------- 类型与名称 ----------
+# ---------- Type and name ----------
 if (-not $Type) {
-  Write-Host "选择部署类型："
-  Write-Host "  1. Workers（默认，含 Cron 定时刷新）"
+  Write-Host "Select deploy type:"
+  Write-Host "  1. Workers (default, with Cron refresh)"
   Write-Host "  2. Pages"
-  $choice = Read-Host "输入 1 或 2，直接回车=1"
+  $choice = Read-Host "Enter 1 or 2, Enter=1"
   if ($choice -eq "2") { $Type = "pages" } else { $Type = "worker" }
 }
 if (-not $Name) {
   $suffix = -join ((97..122) + (48..57) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
   $Name = "cfpulse-$suffix"
-  $inputName = Read-Host "部署名称，直接回车用 $Name"
+  $inputName = Read-Host "Deploy name, Enter to use $Name"
   if ($inputName) { $Name = $inputName.Trim().ToLower() }
 }
-if ($Name -notmatch '^[a-z0-9][a-z0-9-]*$') { Fail "名称只能小写字母、数字、连字符：$Name" }
+if ($Name -notmatch '^[a-z0-9][a-z0-9-]*$') { Fail "Name must be lowercase letters, digits, hyphens: $Name" }
 
 $Uuid = [guid]::NewGuid().ToString()
 $AdminSecret = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ })
 
-# ---------- 源码 ----------
+# ---------- Source ----------
 $codeFile = Join-Path $env:TEMP "cfpulse-worker-$([guid]::NewGuid().ToString('N')).js"
 $downloaded = $false
 foreach ($url in $SourceUrls) {
   try {
-    Log "下载源码：$url"
+    Log "Downloading source: $url"
     Invoke-WebRequest -Uri $url -OutFile $codeFile -UseBasicParsing -TimeoutSec 60
     $downloaded = $true
     break
-  } catch { Log "下载失败，换下一个源。" }
+  } catch { Log "Download failed, trying next source." }
 }
-if (-not $downloaded) { Fail "源码下载失败，检查网络后重试。" }
+if (-not $downloaded) { Fail "Source download failed, check network and retry." }
 $code = Get-Content $codeFile -Raw
 if ($code.Length -lt 10000 -or ($code -notmatch "CFPULSE_VERSION" -and $code -notmatch "__sfx")) {
-  Fail "源码校验失败，已停止。"
+  Fail "Source validation failed, stopped."
 }
-Log "源码校验通过，$($code.Length) 字节。"
+Log "Source OK, $($code.Length) bytes."
 
 # ---------- KV ----------
 $kvTitle = "$Name-kv"
@@ -175,9 +175,9 @@ $candidate = $kvTitle; $n = 1
 while ($existing | Where-Object { $_.title -eq $candidate }) { $candidate = "$kvTitle-$n"; $n++ }
 $kv = CfJson "POST" "/accounts/$AccountId/storage/kv/namespaces" @{ title = $candidate }
 $KvId = $kv.id
-Log "已创建 KV：$candidate"
+Log "KV created: $candidate"
 
-# ---------- 部署 ----------
+# ---------- Deploy ----------
 $baseUrl = ""
 if ($Type -eq "worker") {
   $metadata = @{
@@ -196,9 +196,9 @@ if ($Type -eq "worker") {
     "-F", "metadata=@$metaFile;type=application/json",
     "-F", "worker.js=@$codeFile;type=application/javascript+module"
   ) | Out-Null
-  Log "Worker 已上传（UUID 文本变量，后台可见）。"
+  Log "Worker uploaded (UUID plain_text, visible in dashboard)."
   CfJson "PUT" "/accounts/$AccountId/workers/scripts/$Name/schedules" @(@{ cron = "*/20 * * * *" }) | Out-Null
-  Log "Cron 已设置：*/20 * * * *"
+  Log "Cron set: */20 * * * *"
   try {
     $state = CfJson "GET" "/accounts/$AccountId/workers/scripts/$Name/subdomain" $null
     if (-not $state.enabled) {
@@ -208,7 +208,7 @@ if ($Type -eq "worker") {
     CfJson "POST" "/accounts/$AccountId/workers/scripts/$Name/subdomain" @{ enabled = $true } | Out-Null
   }
   $sub = CfJson "GET" "/accounts/$AccountId/workers/subdomain" $null
-  if (-not $sub.subdomain) { Fail "无法读取 workers.dev 子域。" }
+  if (-not $sub.subdomain) { Fail "Cannot read workers.dev subdomain." }
   $baseUrl = "https://$Name.$($sub.subdomain).workers.dev"
 } else {
   $projectExists = $true
@@ -216,7 +216,7 @@ if ($Type -eq "worker") {
   catch { $projectExists = $false }
   if (-not $projectExists) {
     CfJson "POST" "/accounts/$AccountId/pages/projects" @{ name = $Name; production_branch = "main" } | Out-Null
-    Log "Pages 项目已创建：$Name"
+    Log "Pages project created: $Name"
   }
   $envConfig = @{
     compatibility_date  = $CompatDate
@@ -239,12 +239,12 @@ if ($Type -eq "worker") {
     "-F", "branch=main",
     "-F", "commit_dirty=true"
   ) | Out-Null
-  Log "Pages 已部署（Pages 无 Cron，节点池靠订阅请求刷新）。"
+  Log "Pages deployed (no Cron on Pages, pool refreshes on sub requests)."
   $baseUrl = "https://$Name.pages.dev"
 }
 
-# ---------- 验证 ----------
-Log "等待生效并验证 $baseUrl/healthz ..."
+# ---------- Verify ----------
+Log "Waiting and verifying $baseUrl/healthz ..."
 $ok = $false
 for ($i = 0; $i -lt 18; $i++) {
   Start-Sleep -Seconds 5
@@ -256,11 +256,11 @@ for ($i = 0; $i -lt 18; $i++) {
 Remove-Item $codeFile -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
-if ($ok) { Log "部署完成，healthz 200。" } else { Log "部署已提交，healthz 暂未通，稍等 1-2 分钟再打开管理地址。" }
-Write-Host "管理地址：$baseUrl/$Uuid"
-Write-Host "订阅地址：$baseUrl/$Uuid/sub"
-Write-Host "UUID：$Uuid"
-Write-Host "ADMIN_SECRET：$AdminSecret"
+if ($ok) { Log "Deploy done, healthz 200." } else { Log "Deploy submitted, healthz not up yet, wait 1-2 min then open admin URL." }
+Write-Host "Admin URL: $baseUrl/$Uuid"
+Write-Host "Sub URL: $baseUrl/$Uuid/sub"
+Write-Host "UUID: $Uuid"
+Write-Host "ADMIN_SECRET: $AdminSecret"
 $credFile = Join-Path (Get-Location) "cfpulse-credentials-$Name.txt"
 @"
 name=$Name
@@ -271,5 +271,5 @@ uuid=$Uuid
 admin_secret=$AdminSecret
 kv_id=$KvId
 "@ | Set-Content -Encoding utf8 $credFile
-Log "凭据已保存：$credFile（自己保管，不要外发）"
+Log "Credentials saved: $credFile (keep private, do not share)"
 } @args
