@@ -486,36 +486,41 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 
 ## 环境变量
 
-部署只需要 `UUID`（必填）、`ADMIN_SECRET`（可选）和 KV 绑定 `KV`。下面其余变量都是可选预设，不填用默认值，面板保存后以面板配置为准，不用逐个设置。
+正常部署只配 `UUID`、`KV`，建议再配 `ADMIN_SECRET`；其余都是可选初始值，基本不用动，面板里保存的配置优先于环境变量。
 
-### 常用变量
+### 必填 / 推荐
 
-| 变量 | 说明 |
+| 变量 / 绑定 | 说明 |
 | --- | --- |
 | `UUID` | 必填，登录口令与节点凭据，用文本变量保存（后台可见） |
-| `ADMIN_SECRET` | 可选，独立管理口令，也可在面板设置 |
-| `TROJAN_PASSWORD` | 可选，Trojan 密码，不填使用 UUID |
-| `DOMAIN` | 可选，指定域名，不填自动使用访问域名 |
-| `SNI_DOMAIN` | 可选，节点 SNI / Host 域名，须已绑定当前项目 |
-| `BACKUP_DOMAIN` | 可选，备用域名 |
-| `INCLUDE_BACKUP_DOMAIN` | 可选，设为 `0` 时不把备用域名加入订阅 |
-| `CFIP_COUNT` | 可选，节点上限；留空=全量不限，正整数=按填的上限，0=全量不限 |
-| `CFIP_URL` | 可选，汇聚模式 IP 列表 URL |
-| `GENERATOR_URL` / `SUB` | 可选，生成器模式域名 |
-| `PROXYIP` | 可选，预填 ProxyIP 列表 |
-| `SOCKS5` | 可选，SOCKS5 兜底地址 |
+| `KV` | 必填，KV 命名空间绑定，绑定名固定为 `KV`，保存面板配置（代码也认别名 `CONFIG_KV`） |
+| `ADMIN_SECRET` | 推荐，独立管理口令，用 Secret 保存（代码也认别名 `ADMIN_PASSCODE`） |
 
-### 高级变量
+### 可选（一般不用动）
 
 | 变量 | 说明 |
 | --- | --- |
-| `WSPATH` | 可选，WebSocket 路径；不填使用固定根路径 |
-| `SUB_PATH` | 可选，公开订阅别名路径；设置后知道该路径的人都能拿到订阅，非必要不要设置 |
-| `SUB_TOKEN` | 可选，开启后订阅需要 token 参数 |
-| `XHTTPPATH` | 可选，xhttp 传输路径 |
-| `ALPN` | 可选，节点 ALPN；不填保持默认 |
-| `DOH_URL` | 可选，ECH 查询使用的 DoH 地址 |
-| `CONFIG_KV` | 可选，KV 绑定的备用绑定名；正常绑定名用 `KV` 即可 |
+| `DOMAIN` | 主域名；不填自动用访问域名 |
+| `BACKUP_DOMAIN` | 备用域名（如 workers.dev 地址）；别名 `ALT_DOMAIN` |
+| `INCLUDE_BACKUP_DOMAIN` | 是否下发备用域名节点，默认开，填 `0/false/no/off` 关闭；别名 `BACKUP_DOMAIN_ENABLED` |
+| `SNI_DOMAIN` | 节点 SNI/Host 域名；别名 `NODE_DOMAIN` |
+| `WSPATH` | WebSocket 路径；不填用 `/` |
+| `SUB_PATH` | 公开订阅别名路径 |
+| `SUB_TOKEN` | 订阅访问令牌 |
+| `SUB_SIGN_SECRET` | 签名订阅密钥 |
+| `CFIP_URL` | 兜底优选源 URL |
+| `CFIP_COUNT` | 节点上限；留空=全量不限，正整数=按填的上限，`0`=全量不限 |
+| `GENERATOR_URL` | 优选订阅生成器地址；别名 `SUB` |
+| `PROXYIP` | ProxyIP 列表；不填用预置列表 |
+| `SOCKS5` | SOCKS5 出站，格式 `host:port[:user:pass]` |
+| `TROJAN_PASSWORD` | Trojan 密码；不填用 UUID |
+| `CUSTOM_DNS` | ECH 的 DoH 地址；别名 `CUSTOMDNS`、`DOH_URL` |
+| `ALPN` | ALPN 值；不填为空 |
+| `XHTTPPATH` | xhttp 路径；不填用 `/xhttp` |
+| `RACE_DIAL` | 并行拨号开关，填 `1/true/yes/on` 开 |
+| `UP_BATCH` | 上行合包开关，填 `1/true/yes/on` 开 |
+| `XHTTP_PADDING` | xhttp 填充开关，填 `1/true/yes/on` 开 |
+| `XHTTP_XMUX` | xhttp xmux 开关，填 `1/true/yes/on` 开 |
 
 ## 安全提示
 
