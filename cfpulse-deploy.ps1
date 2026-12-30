@@ -227,24 +227,73 @@ function Bind-WorkerDomain($AccountId, $Name, $DomainName, $ZoneId) {
   Log "Custom domain bound: $DomainName -> Worker $Name"
 }
 
+function Invoke-CfCli($CfArgs, $UseOwnLogin) {
+  # Cloudflare command line. Wrangler itself has NO Pages domain or DNS
+  # command (verified: wrangler 4.177.0 `pages --help` lists only
+  # dev/functions/project/deployment/deploy/secret/download, and its
+  # OAuth scopes have no dns scope). The successor `cf` CLI does:
+  #   cf pages domains create <project> --name <domain>
+  #   cf dns records create --zone <zone-id> --body <json>
+  # and `cf auth login` grants product scopes including dns, unlike
+  # the Wrangler OAuth token. So Pages domain binding goes through
+  # the cf command; API calls remain as fallback.
+  $npx = Get-Command npx -ErrorAction SilentlyContinue
+  if (-not $npx) { return $false }
+  $oldToken = $env:CLOUDFLARE_API_TOKEN
+  $oldAccount = $env:CLOUDFLARE_ACCOUNT_ID
+  try {
+    $env:CLOUDFLARE_ACCOUNT_ID = $script:CfAccountId
+    if ($UseOwnLogin) {
+      # Use cf's own OAuth login (has DNS scope), not the Wrangler
+      # token (no DNS scope, CNAME create returns 403 code 10000).
+      Remove-Item Env:CLOUDFLARE_API_TOKEN -ErrorAction SilentlyContinue
+    } else {
+      $env:CLOUDFLARE_API_TOKEN = Clean-Token $script:AuthToken
+    }
+    & npx --yes cf@latest @CfArgs | Out-Host
+    return ($LASTEXITCODE -eq 0)
+  } catch {
+    return $false
+  } finally {
+    if ($null -eq $oldToken) { Remove-Item Env:CLOUDFLARE_API_TOKEN -ErrorAction SilentlyContinue }
+    else { $env:CLOUDFLARE_API_TOKEN = $oldToken }
+    if ($null -eq $oldAccount) { Remove-Item Env:CLOUDFLARE_ACCOUNT_ID -ErrorAction SilentlyContinue }
+    else { $env:CLOUDFLARE_ACCOUNT_ID = $oldAccount }
+  }
+}
+
 function Bind-PagesDomain($AccountId, $Name, $DomainName, $ZoneId) {
-  # Step 1: attach domain to the Pages project (skip if already there).
+  $script:CfAccountId = $AccountId
+  $target = "$Name.pages.dev"
+  $useOwnLogin = ($script:AuthMethod -eq "web")
+  # Web auth: one cf login so the command line holds DNS permission.
+  # Token auth already carries Zone DNS Edit, pass it via env instead.
+  if ($useOwnLogin) {
+    Log "Pages custom domain via Cloudflare cf command (Wrangler has no Pages domain/DNS command). Opening cf auth login..."
+    if (-not (Invoke-CfCli @("auth", "login", "--no-device") $true)) {
+      Log "cf auth login failed, falling back to API binding."
+      $useOwnLogin = $false
+    }
+  }
+  # Step 1: attach domain with the cf command; API as fallback.
   $attached = $false
   try {
     $domains = @(CfJson "GET" "/accounts/$AccountId/pages/projects/$Name/domains" $null)
     foreach ($d in $domains) { if ($d.name -eq $DomainName) { $attached = $true } }
   } catch { }
-  if (-not $attached) {
-    CfJson "POST" "/accounts/$AccountId/pages/projects/$Name/domains" @{ name = $DomainName } | Out-Null
-    Log "Custom domain attached to Pages project: $DomainName"
-  } else {
+  if ($attached) {
     Log "Custom domain already attached to Pages project: $DomainName"
+  } elseif (Invoke-CfCli @("pages", "domains", "create", $Name, "--name", $DomainName) $useOwnLogin) {
+    Log "Custom domain attached via cf command: $DomainName"
+    $attached = $true
+  } else {
+    CfJson "POST" "/accounts/$AccountId/pages/projects/$Name/domains" @{ name = $DomainName } | Out-Null
+    Log "Custom domain attached to Pages project (API fallback): $DomainName"
+    $attached = $true
   }
-  # Step 2: the Pages API does NOT create DNS (dashboard does). Create
-  # the proxied CNAME ourselves; needs Zone DNS Edit. Web auth has no
-  # DNS scope, so on failure report the exact manual record instead of
-  # pretending the domain works.
-  $target = "$Name.pages.dev"
+  # Step 2: create the proxied CNAME with the cf command; API fallback.
+  # The Pages API alone does not create DNS (official docs), which left
+  # the domain stuck at "CNAME record not set" under web auth.
   $records = Get-DnsRecordsSafe $ZoneId $DomainName
   if ($null -ne $records) {
     foreach ($r in $records) {
@@ -254,22 +303,35 @@ function Bind-PagesDomain($AccountId, $Name, $DomainName, $ZoneId) {
       }
     }
   }
+  # Escaped quotes: Windows PowerShell 5.1 strips bare double quotes
+  # when passing JSON to a native .cmd shim such as npx.
+  $body = '{\"type\":\"CNAME\",\"name\":\"' + $DomainName + '\",\"content\":\"' + $target + '\",\"ttl\":1,\"proxied\":true}'
+  if (Invoke-CfCli @("dns", "records", "create", "--zone", $ZoneId, "--body", $body) $useOwnLogin) {
+    Log "Pages DNS created via cf command: CNAME $DomainName -> $target (proxied)"
+    return $true
+  }
   try {
     CfJson "POST" "/zones/$ZoneId/dns_records" @{
       type = "CNAME"; name = $DomainName; content = $target; ttl = 1; proxied = $true
     } | Out-Null
-    Log "Pages DNS created: CNAME $DomainName -> $target (proxied)"
+    Log "Pages DNS created (API fallback): CNAME $DomainName -> $target (proxied)"
     return $true
   } catch {
+    $prefix = $DomainName
+    $zoneName = [string]$script:DomainZoneName
+    if ($zoneName -and $DomainName.EndsWith(".$zoneName")) {
+      $prefix = $DomainName.Substring(0, $DomainName.Length - $zoneName.Length - 1)
+    }
     Write-Host "[CFPulse] WARNING: domain attached, but CNAME not created: $($_.Exception.Message)" -ForegroundColor Yellow
-    Write-Host "[CFPulse] Add it manually: Cloudflare dashboard -> zone -> DNS -> Add record: Type CNAME, Name $DomainName, Target $target, Proxy ON." -ForegroundColor Yellow
-    Write-Host "[CFPulse] (API Token auth with Zone DNS Edit does this automatically; web auth has no DNS permission.)" -ForegroundColor Yellow
+    Write-Host "[CFPulse] Add it manually: Cloudflare dashboard -> $zoneName -> DNS -> Records -> Add record: Type CNAME, Name $prefix, Target $target, Proxy ON, TTL Auto." -ForegroundColor Yellow
+    Write-Host "[CFPulse] Primary URL below stays on pages.dev until the CNAME exists." -ForegroundColor Yellow
     return $false
   }
 }
 
 # ---------- Auth ----------
 $script:AuthToken = $Token
+$script:AuthMethod = "token"
 if (-not $script:AuthToken -and $env:CLOUDFLARE_API_TOKEN) { $script:AuthToken = $env:CLOUDFLARE_API_TOKEN }
 if (-not $script:AuthToken) {
   Write-Host "Select auth method:"
@@ -280,6 +342,7 @@ if (-not $script:AuthToken) {
     $script:AuthToken = Get-TokenAuth
   } else {
     $script:AuthToken = Get-WebAuthToken
+    if ($script:AuthToken) { $script:AuthMethod = "web" }
     if (-not $script:AuthToken) { $script:AuthToken = Get-TokenAuth }
   }
 }
@@ -419,6 +482,7 @@ if ($Domain) {
     Fail "Root domain $Domain is not allowed. Use name.$($DomainZone.name) format, e.g. cfpulse.$($DomainZone.name)"
   }
   Log "Custom domain: $Domain (zone $($DomainZone.name))"
+  $script:DomainZoneName = [string]$DomainZone.name
   # Preflight conflicts BEFORE deploying, so a taken hostname fails
   # fast instead of leaving a half-finished deploy. Existing records
   # are never overwritten.
@@ -574,7 +638,7 @@ if ($Domain) {
   }
 }
 $primaryUrl = $baseUrl
-if ($domainBound) { $primaryUrl = "https://$Domain" }
+if ($domainBound -and $domainDnsOk) { $primaryUrl = "https://$Domain" }
 
 # ---------- Verify ----------
 Log "Waiting and verifying $baseUrl/healthz ..."
