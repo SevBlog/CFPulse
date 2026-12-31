@@ -1,6 +1,6 @@
 # CFPulse
 
-![Version](https://img.shields.io/badge/version-v1.3.8-blue)
+![Version](https://img.shields.io/badge/version-v1.3.9-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/SevBlog/CFPulse?style=social)](https://github.com/SevBlog/CFPulse)
@@ -64,7 +64,7 @@ flowchart LR
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
 
-当前版本：**v1.3.8**
+当前版本：**v1.3.9**
 
 ## 部署方式怎么选
 
@@ -537,7 +537,8 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 - 怀疑 UUID 泄露时，立即更换 `UUID` 变量，重新部署并重新导入订阅。
 - 内置防滥用：拨号目标为私有/保留地址（含云元数据地址）时直接拒绝；单会话流量默认上限 2048MB，超限自动断开。
 - 忘记独立管理口令时，可在 Cloudflare 后台重设 `ADMIN_SECRET`，或把 KV `config` 中的 `adminStrict` 改为 `false` 恢复旧入口。
-- 默认优选源、生成器和预置 ProxyIP 为第三方服务；不需要时可在面板关闭或替换。
+- 默认汇聚源（bestcf.pages.dev / GitHub 公开列表）、内置 11 个优选域名、生成器和预置 ProxyIP 为第三方服务；不需要时可在面板关闭或替换。内置优选域名删汇聚源行不关闭，需关「启用优选域名」开关。
+- Clash/Mihomo 订阅内置 Loyalsoldier 规则集、MetaCubeX Geo 数据（经 jsDelivr 每日更新）及公共 DNS（223.5.5.5、119.29.29.29，fallback 1.1.1.1、8.8.8.8）；不需要请在客户端改/删。
 
 ## 说明
 
