@@ -77,7 +77,7 @@ import { connect } from "cloudflare:sockets";
 
 // Single source of truth for the release shown on the login card,
 // admin panel, status API and response headers. Bump on release.
-const CFPULSE_VERSION = "v1.3.14";
+const CFPULSE_VERSION = "v1.3.15";
 
 const DEFAULT_CFIP_URL =
   "https://raw.githubusercontent.com/SevBlog/WorkerVless2sub/refs/heads/main/addressesapi.txt";
@@ -3631,13 +3631,17 @@ async function buildCfboxSubscription(cfg, ctx) {
       ? cfg.includePreferredDomain : cfg.includePreferredIp) &&
     filterPreferred([it], cfg).length > 0 &&
     filterByRegion([it], cfg).length > 0;
+  // Item1: fresh bad cert verdicts (fake relays) are dropped
+  // on both pool and live paths, IP-wide. Loaded below with
+  // the pool read; merge() only runs after that resolves.
+  let badIps = new Set();
   const merge = (list, quota, skipSoft) => {
     let added = 0;
     for (const it of list || []) {
       if (quota != null && added >= quota) break;
       if (!it || !CF_HTTPS_PORTS.has(Number(it.port))) continue;
       if (!skipSoft && !passSoft(it)) continue;
-      if (isDeniedPreferred(it)) continue;
+      if (isDeniedPreferred(it) || badIps.has(it.ip)) continue;
       const k = it.ip + ":" + it.port;
       if (seen.has(k)) continue;
       seen.add(k); items.push(it); added++;
@@ -3654,12 +3658,36 @@ async function buildCfboxSubscription(cfg, ctx) {
   if (!cfg.yxby) { /* 优选控制 off: native/custom only, per panel note */ }
   else if (cfg.preferredMode === "aggregate" && cfg._kv) {
     try {
-      const kvPool = await raceTimeout(
-        cfg._kv.get("subcache:last", "json"), 800);
-      if (kvPool && kvPool !== TIMEOUT && Array.isArray(kvPool.items) &&
-          kvPool.items.length >= 200 &&
-          Date.now() - (kvPool.timestamp || 0) < 2 * 3600 * 1000)
-        poolItems = kvPool.items;
+      // Item1: read the pool Cron actually writes. Cron
+      // (getAggregatedPreferred) persists only the keyed
+      // record subcache:<hash of mode+sources+fallback>;
+      // subcache:last stopped being written when the
+      // duplicate put was removed, so reading only :last
+      // with a 2h window meant the probed pool was never
+      // used and every update live-fetched. Key derivation
+      // must match getAggregatedPreferred exactly (capped
+      // deduped urls + fallback marker).
+      const fbUrl = cfg.cfipUrl && !uniqUrls.includes(cfg.cfipUrl)
+        ? cfg.cfipUrl : "";
+      const poolKey = poolKvKey(cfg.preferredMode + "\n" +
+        uniqUrls.join("\n") + (fbUrl ? "\nfallback:" + fbUrl : ""));
+      const [keyed, last, verdicts] = await Promise.all([
+        raceTimeout(cfg._kv.get(poolKey, "json"), 800).catch(() => null),
+        raceTimeout(cfg._kv.get("subcache:last", "json"), 800).catch(() => null),
+        loadPoolVerdicts(cfg),
+      ]);
+      badIps = badVerdictIps(verdicts, Date.now());
+      // Freshness must cover the no-change no-write window:
+      // an unchanged pool is not rewritten while <6h old
+      // (refreshAggregatedInner), so its timestamp can age
+      // past 6h before the renewal put. 8h covers that plus
+      // a missed cron round; older than that, live-fetch.
+      const usable = (p) => p && p !== TIMEOUT &&
+        Array.isArray(p.items) && p.items.length >= 200 &&
+        (!p.mode || p.mode === cfg.preferredMode) &&
+        Date.now() - (p.timestamp || 0) < 8 * 3600 * 1000;
+      if (usable(keyed)) poolItems = keyed.items;
+      else if (usable(last)) poolItems = last.items; // legacy fallback
     } catch (e) { /* fall through to live fetch */ }
   }
   if (poolItems) {
