@@ -77,7 +77,7 @@ import { connect } from "cloudflare:sockets";
 
 // Single source of truth for the release shown on the login card,
 // admin panel, status API and response headers. Bump on release.
-const CFPULSE_VERSION = "v1.3.7";
+const CFPULSE_VERSION = "v1.3.8";
 
 const DEFAULT_CFIP_URL =
   "https://raw.githubusercontent.com/SevBlog/WorkerVless2sub/refs/heads/main/addressesapi.txt";
@@ -2042,10 +2042,11 @@ function sourceQuota(url) {
 }
 // Class caps when assembling from the KV pool (items carry
 // srcCls, per-source origin is lost after dedup).
-// Round 5: csv/fallback/random cut further to make room for
-// quality-IP multi-port expansion (below).
-const POOL_CLASS_CAPS = { csv: 220, random: 100, region: 1800, fresh: 1800,
-  multi: 900, carrier: 1800, fallback: 80, ipdb: 50, other: 600 };
+// A1 (2026-12-31): expansion gone, so quality classes are no
+// longer capped to make clone room -- blank cap ships the full
+// probed pool originals. Low classes keep quality-gate caps.
+const POOL_CLASS_CAPS = { csv: 220, random: 100, region: 4000, fresh: 4000,
+  multi: 900, carrier: 4000, fallback: 80, ipdb: 50, other: 600 };
 // Unverified nodes from these classes still ship (behind
 // verified): high-frequency/carrier/region sources are fresh
 // enough that dropping them starved the total (692, round 1).
@@ -3604,12 +3605,20 @@ async function buildCfboxSubscription(cfg, ctx) {
     ? "CFPulse/" + CFPULSE_VERSION
     : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
   const seen = new Set(); const items = []; let sourcesOk = 0;
+  // Alive-rate fix B (2026-12-31): cron probe verdicts must
+  // filter the default subscription too. Bad verdicts (fake
+  // relay, fresh) are dropped IP-wide on pool AND live paths;
+  // ok verdicts annotate verified for ranking.
+  let verdictMap = {}; let badIps = new Set();
   const merge = (list, quota) => {
     let added = 0;
     for (const it of list || []) {
       if (quota != null && added >= quota) break;
       if (!it || !CF_HTTPS_PORTS.has(Number(it.port))) continue;
       if (isDeniedPreferred(it)) continue;
+      if (badIps.has(it.ip)) continue;
+      const vv = verdictMap[it.ip + ":" + it.port];
+      if (vv && vv[0] === "ok" && verdictFresh(vv, Date.now())) it.verified = 1;
       const k = it.ip + ":" + it.port;
       if (seen.has(k)) continue;
       seen.add(k); items.push(it); added++;
@@ -3625,12 +3634,30 @@ async function buildCfboxSubscription(cfg, ctx) {
   if (!cfg.yxby) { /* 优选控制 off: native/custom only, per panel note */ }
   else if (cfg.preferredMode === "aggregate" && cfg._kv) {
     try {
-      const kvPool = await raceTimeout(
-        cfg._kv.get("subcache:last", "json"), 800);
-      if (kvPool && kvPool !== TIMEOUT && Array.isArray(kvPool.items) &&
-          kvPool.items.length >= 200 &&
-          Date.now() - (kvPool.timestamp || 0) < 2 * 3600 * 1000)
-        poolItems = kvPool.items;
+      // Alive-rate fix B (2026-12-31): cron writes the probed
+      // pool under the keyed subcache:<hash> only; the old
+      // subcache:last read was legacy/stale, so the default
+      // subscription always live-fetched unprobed. Read the
+      // keyed pool (same key derivation as
+      // getAggregatedPreferred) first, legacy last as fallback.
+      // Keyed freshness 8h: unchanged-pool write skip can leave
+      // the record up to 6h old while cron still probes it.
+      const fbUrl = cfg.cfipUrl && !uniqUrls.includes(cfg.cfipUrl)
+        ? cfg.cfipUrl : "";
+      const poolKey = poolKvKey("aggregate\n" + uniqUrls.join("\n") +
+        (fbUrl ? "\nfallback:" + fbUrl : ""));
+      const [keyed, last, verdicts] = await Promise.all([
+        raceTimeout(cfg._kv.get(poolKey, "json"), 800).catch(() => null),
+        raceTimeout(cfg._kv.get("subcache:last", "json"), 800).catch(() => null),
+        loadPoolVerdicts(cfg),
+      ]);
+      verdictMap = verdicts || {};
+      badIps = badVerdictIps(verdictMap, Date.now());
+      const usable = (rec, maxAgeMs) => rec && rec !== TIMEOUT &&
+        Array.isArray(rec.items) && rec.items.length >= 200 &&
+        Date.now() - (rec.timestamp || 0) < maxAgeMs;
+      if (usable(keyed, 8 * 3600 * 1000)) poolItems = keyed.items;
+      else if (usable(last, 2 * 3600 * 1000)) poolItems = last.items;
     } catch (e) { /* fall through to live fetch */ }
   }
   if (poolItems) {
@@ -3712,15 +3739,8 @@ async function buildCfboxSubscription(cfg, ctx) {
        (Number.isFinite(b.latency) ? b.latency : 99999)) ||
       (itemSourceQuality(a) - itemSourceQuality(b)));
   }
-  // Round 5 quality-IP multi-port expansion: marginal nodes
-  // pass ~25%, so adding volume cannot reach CFBox 48%.
-  // A proven quality IP (region/carrier/fresh source) on a
-  // second TLS port inherits that IP's pass probability, so
-  // total and valid count scale together. 443 always
-  // included; near-region quality IPs get a third port
-  // (2053) so <100ms count scales too. csv/fallback/
-  // official/random do not expand. Clones sit right after
-  // their original; dedup key ip:port already supports it.
+  // (Multi-port expansion removed 2026-12-31 A1: clones died
+  // on relays listening on 443 only; original ports only.)
   // Panel switches/filters govern the default subscription too
   // (2026-12-30 audit): preferred IP/domain, IP version, ports,
   // carrier, region. Previously only expansion/fill checked them.
@@ -3752,29 +3772,11 @@ async function buildCfboxSubscription(cfg, ctx) {
         .filter((it) => it.version === "domain"));
     }
   }
-  if (cfg.preferredMode === "aggregate" && cfg.includePreferredIp) {
-    const EXPAND_CLS = new Set(["region", "carrier", "fresh"]);
-    const expanded = [];
-    for (const it of items) {
-      expanded.push(it);
-      if (!EXPAND_CLS.has(it.srcCls || "")) continue;
-      if (!/^\d+\.\d+\.\d+\.\d+$/.test(String(it.ip || ""))) continue;
-      if (isDeniedPreferred(it)) continue;
-      // All quality IPs expand to 3 ports; a filled cap
-      // then trims far/low tail, so the shipped set is
-      // mostly quality segment (near-region first in order).
-      const want = [443, 8443, 2053];
-      for (const p of want) {
-        if (p === Number(it.port)) continue;
-        const k = it.ip + ":" + p;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        expanded.push({ ...it, port: p, verified: false,
-          probeMs: undefined, _expanded: 1 });
-      }
-    }
-    items.length = 0; items.push(...expanded);
-  }
+  // Alive-rate fix A1 (2026-12-31, Lain confirmed): no
+  // multi-port cloning. region/carrier/fresh IPs used to be
+  // cloned to 443/8443/2053; third-party SNI relays usually
+  // listen on 443 only, so ~1400-1600 clones shipped dead
+  // (2454 total, 315 alive). Ship source original ports only.
   const custom = cfg.includeCustom
     ? parseIpList(cfg.customIps, true)
         .filter((it) => CF_HTTPS_PORTS.has(Number(it.port)))
@@ -3792,26 +3794,22 @@ async function buildCfboxSubscription(cfg, ctx) {
   // them behind the IP pool (switch on but never shipped).
   for (const it of items) if (it.version === "domain") pushItem(it);
   for (const it of items) pushItem(it);
-  // Round 5 total ceiling: expansion can overshoot; pool
-  // order is quality-first, so trimming the tail cuts far /
-  // low classes, not the expanded quality segment.
+  // Total ceiling: pool order is quality-first, so trimming
+  // the tail cuts far / low classes first.
   if (ordered.length > cap)
     ordered.length = cap;
-  // Round 4 total guard: quality cuts must not drop total
-  // under CFBox; official anycast fill (honest 官方随机
-  // names, no faked region) tops up to 1850. Expansion
-  // normally covers this, so official fill shrinks to ~0.
-  // Cold start included: a fresh instance whose live fetch
-  // came back thin/empty fills to the same 1850 target --
-  // the old 999 cold floor made first updates ship 999
-  // (2026-12-28 fresh deploy), far under the warm total.
-  const FILL_TARGET = 1850;
+  // Alive-rate fix A1 companion (2026-12-31): official-random
+  // fill no longer tops a healthy pool up to 1850/cap -- that
+  // replaced dead clones with unprobed random volume and kept
+  // the alive rate diluted. Fill is cold-start rescue only:
+  // pool thin (<300, sources down / fresh deploy) fills to
+  // 999 (or cap when smaller), never native-only.
   const fillOk = cfg.yxby && cfg.preferredMode === "aggregate" &&
     cfg.includePreferredIp && cfg.ipVersion !== "v6" &&
     (!cfg.rm || cfg.region === "direct" || cfg.region === "auto");
-  const fillNeed = cfg.cfipCount == null
-    ? (fillOk ? Math.max(0, FILL_TARGET - ordered.length) : 0)
-    : (fillOk ? cap - ordered.length : 0);
+  const fillTarget = Math.min(Number.isFinite(cap) ? cap : 999, 999);
+  const fillNeed = fillOk && ordered.length < 300
+    ? Math.max(0, fillTarget - ordered.length) : 0;
   if (fillNeed > 0) {
     for (const it of coldFallbackItems(c, seenAddr, fillNeed))
       pushItem(it);
