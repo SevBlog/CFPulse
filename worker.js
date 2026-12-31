@@ -81,6 +81,11 @@ const CFPULSE_VERSION = "v1.3.6";
 
 const DEFAULT_CFIP_URL =
   "https://raw.githubusercontent.com/SevBlog/WorkerVless2sub/refs/heads/main/addressesapi.txt";
+// GitHub username rename migration: stored KV/panel configs may
+// still carry the old account in the fallback source URL.
+const renameFallbackUrl = (v) => String(v || "").replaceAll(
+  "raw.githubusercontent.com/" + "lucas" + "8864/WorkerVless2sub/",
+  "raw.githubusercontent.com/SevBlog/WorkerVless2sub/");
 // Generator mode is NOT an IP list: it calls a WorkerVless2sub /
 // 参考实现 "SUB" subscription generator domain (see
 // generatorApiUrl). Default is cmliu's public generator.
@@ -362,7 +367,7 @@ function getConfig(env, requestUrl) {
       ? normalizePath(env.WSPATH, "/") : "/",
     subPath: String(env.SUB_PATH || "").trim() ? normalizePath(env.SUB_PATH, "") : "", // public alias only; unset = empty, never the UUID hidden path
     subToken: String(env.SUB_TOKEN || "").trim(),
-    cfipUrl: String(env.CFIP_URL || "").trim() || DEFAULT_CFIP_URL,
+    cfipUrl: renameFallbackUrl(String(env.CFIP_URL || "").trim()) || DEFAULT_CFIP_URL,
     cfipCount: (() => {
       const raw = String(env.CFIP_COUNT ?? "").trim();
       if (!raw) return null; // empty = unlimited (full pool, no cap)
@@ -577,7 +582,7 @@ function sanitizeConfig(input, base, warnings) {
   if ("wsPath" in input) out.wsPath = normalizePath(str(input.wsPath, 200).split("?")[0], base.wsPath); // query (ed=) never belongs in wsPath: routing compares pathname only
   if ("subPath" in input) { const v = str(input.subPath, 200).split("?")[0].trim(); out.subPath = v ? normalizePath(v, "") : ""; } // empty = no public alias
   if ("cfipUrl" in input) {
-    const v = str(input.cfipUrl, 500);
+    const v = renameFallbackUrl(str(input.cfipUrl, 500));
     out.cfipUrl = /^https:\/\//.test(v) ? v : base.cfipUrl;
   }
   if ("cfipCount" in input) {
@@ -705,7 +710,7 @@ function sanitizeConfig(input, base, warnings) {
     out.echDomain = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(v) ? v : "cloudflare-ech.com"; }
   if ("alpn" in input) out.alpn = ["","h3","h2","http/1.1","h3,h2","h2,http/1.1","h3,h2,http/1.1"].includes(str(input.alpn, 40)) ? str(input.alpn, 40) : "";
   if ("preferredMode" in input) out.preferredMode = ["aggregate","generator","random","off"].includes(input.preferredMode) ? input.preferredMode : "aggregate";
-  if ("preferredSources" in input) out.preferredSources = str(input.preferredSources, 20000);
+  if ("preferredSources" in input) out.preferredSources = renameFallbackUrl(str(input.preferredSources, 20000));
   if ("generatorUrl" in input) out.generatorUrl = normalizeGenerator(input.generatorUrl) || base.generatorUrl || DEFAULT_GENERATOR_URL;
   for (const k of ["ae", "rm", "qj", "dkby", "yxby"]) {
     if (k in input) out[k] = input[k] === true || input[k] === "yes" || input[k] === "true" || input[k] === 1;
