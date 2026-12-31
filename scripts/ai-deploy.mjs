@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const API = "https://api.cloudflare.com/client/v4";
 const COMPATIBILITY_DATE = "2026-12-23";
-const SOURCE_URL = "https://raw.githubusercontent.com/lucas8864/CFPulse/main/worker.js";
+const SOURCE_URL = "https://raw.githubusercontent.com/SevBlog/CFPulse/main/worker.js";
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {

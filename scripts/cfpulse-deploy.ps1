@@ -22,7 +22,7 @@ $Api = "https://api.cloudflare.com/client/v4"
 $CompatDate = "2026-12-23"
 $SourceUrls = @(
   "https://cfpanel.sevelin.dpdns.org/sources/worker.js",
-  "https://raw.githubusercontent.com/lucas8864/CFPulse/main/worker.obfuscated.js"
+  "https://raw.githubusercontent.com/SevBlog/CFPulse/main/worker.obfuscated.js"
 )
 
 function Log($m) { Write-Host "[CFPulse] $m" -ForegroundColor Cyan }

@@ -3,7 +3,7 @@
 ![Version](https://img.shields.io/badge/version-v1.3.5-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
-[![GitHub stars](https://img.shields.io/github/stars/lucas8864/CFPulse?style=social)](https://github.com/lucas8864/CFPulse)
+[![GitHub stars](https://img.shields.io/github/stars/SevBlog/CFPulse?style=social)](https://github.com/SevBlog/CFPulse)
 
 **快速开始：** [云端一键部署](https://cfpanel.sevelin.dpdns.org/) · [AI 智能部署](#方式二ai-智能部署muse--codex-等) · [Windows 11 脚本部署](#windows-11-脚本部署powershell) · [部署方式怎么选](#部署方式怎么选) · [常见问题](#常见问题)
 
@@ -137,7 +137,7 @@ API Token 只在本次部署请求中使用。部署完成后，如不再需要�
 
 1. 对 Muse 说一句话：
 
-   > 按 https://github.com/lucas8864/CFPulse 的 README，用 AI 智能部署把 CFPulse 部署到我的 Cloudflare 账号，Workers 版，绑定随机子域到我的域名，部署完验证并把访问地址和凭据给我。
+   > 按 https://github.com/SevBlog/CFPulse 的 README，用 AI 智能部署把 CFPulse 部署到我的 Cloudflare 账号，Workers 版，绑定随机子域到我的域名，部署完验证并把访问地址和凭据给我。
 
 2. 按[方式一的权限表](#先创建-cloudflare-api-token)在 Cloudflare 控制台创建一个 API Token（右上角头像 → My Profile → API Tokens → Create Token → Create Custom Token），复制备用，只显示一次。
 3. Muse 弹出安全连接卡时，把 Token 粘进去提交。Token 进入 Muse 安全存储，不进聊天记录，Muse 本身看不到它的值。
@@ -157,7 +157,7 @@ Account ID 不用填，脚本自动识别；Token 下有多个账号时，再补
 ### 把这段话发给 AI
 
 ```text
-请部署 CFPulse：克隆 https://github.com/lucas8864/CFPulse 后，在仓库根目录运行 node scripts/ai-deploy.mjs 。
+请部署 CFPulse：克隆 https://github.com/SevBlog/CFPulse 后，在仓库根目录运行 node scripts/ai-deploy.mjs 。
 Token 已通过环境变量 CLOUDFLARE_API_TOKEN 提供，不要让我把 Token 发到聊天，也不要用 wrangler login。
 脚本输出的凭据文件位置和访问地址告诉我，UUID 和管理口令不要打印到聊天。
 脚本失败时，把原始报错和停在哪一步告诉我，不要反复重试。
@@ -210,7 +210,7 @@ Windows 11 用户不用克隆仓库、不用装 Wrangler，一条命令完成部
 打开 PowerShell，粘贴运行：
 
 ```powershell
-irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/scripts/cfpulse-deploy.ps1 | iex
+irm https://raw.githubusercontent.com/SevBlog/CFPulse/main/scripts/cfpulse-deploy.ps1 | iex
 ```
 
 ### 本地安装执行
@@ -218,7 +218,7 @@ irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/scripts/cfpulse-dep
 先下载脚本到当前目录，再运行：
 
 ```powershell
-irm https://raw.githubusercontent.com/lucas8864/CFPulse/main/scripts/cfpulse-deploy.ps1 -OutFile cfpulse-deploy.ps1
+irm https://raw.githubusercontent.com/SevBlog/CFPulse/main/scripts/cfpulse-deploy.ps1 -OutFile cfpulse-deploy.ps1
 powershell -ExecutionPolicy Bypass -File .\cfpulse-deploy.ps1
 ```
 
@@ -284,7 +284,7 @@ Pages 没有 Cron。默认订阅请求时会同步抓取优选源，因此首次
 需要 Node.js 和 Wrangler。仓库根目录已经包含 `worker.js` 与 Workers 版 `wrangler.toml`。
 
 ```bash
-git clone https://github.com/lucas8864/CFPulse.git
+git clone https://github.com/SevBlog/CFPulse.git
 cd CFPulse
 npx wrangler login
 npx wrangler whoami
@@ -330,7 +330,7 @@ Pages 命令行部署使用单独目录，避免与根目录 Workers 配置混�
 ### Windows
 
 ```bat
-git clone https://github.com/lucas8864/CFPulse.git
+git clone https://github.com/SevBlog/CFPulse.git
 cd CFPulse
 if not exist cfpulse-pages\dist mkdir cfpulse-pages\dist
 copy /Y worker.js cfpulse-pages\dist\_worker.js
@@ -340,7 +340,7 @@ cd cfpulse-pages
 ### Linux / macOS
 
 ```bash
-git clone https://github.com/lucas8864/CFPulse.git
+git clone https://github.com/SevBlog/CFPulse.git
 cd CFPulse
 mkdir -p cfpulse-pages/dist
 cp worker.js cfpulse-pages/dist/_worker.js
@@ -549,7 +549,7 @@ CFPulse 免费开源、持续迭代。如果它帮你省了时间、避了坑，
 
 ## 相关链接
 
-- CFPulse 源项目：[github.com/lucas8864/CFPulse](https://github.com/lucas8864/CFPulse)（Fork 后请保留此链接，方便找回源项目与最新版本）
+- CFPulse 源项目：[github.com/SevBlog/CFPulse](https://github.com/SevBlog/CFPulse)（Fork 后请保留此链接，方便找回源项目与最新版本）
 - 云端一键部署工具：[cfpanel.sevelin.dpdns.org](https://cfpanel.sevelin.dpdns.org/)
 - 博客：[www.sevblog.xyz](https://www.sevblog.xyz/)
 
@@ -568,7 +568,7 @@ CFPulse 并非上述项目的简单复制，而是在对照其处理过程的基
 
 ## ⭐ 项目热度
 
-[![Star History Chart](https://api.star-history.com/svg?repos=lucas8864/CFPulse&type=Date)](https://star-history.com/#lucas8864/CFPulse&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=SevBlog/CFPulse&type=Date)](https://star-history.com/#SevBlog/CFPulse&Date)
 
 ## License
 
