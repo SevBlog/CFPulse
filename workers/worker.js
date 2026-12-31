@@ -77,7 +77,7 @@ import { connect } from "cloudflare:sockets";
 
 // Single source of truth for the release shown on the login card,
 // admin panel, status API and response headers. Bump on release.
-const CFPULSE_VERSION = "v1.3.10";
+const CFPULSE_VERSION = "v1.3.11";
 
 const DEFAULT_CFIP_URL =
   "https://raw.githubusercontent.com/SevBlog/WorkerVless2sub/refs/heads/main/addressesapi.txt";
@@ -512,6 +512,7 @@ function getConfig(env, requestUrl) {
     adminPassSalt: "",
     adminSessionVer: 0,
     adminStrict: false,
+    adminSecretEnvDisabled: false,
     adminSecretEnv: (() => { const v = String(env.ADMIN_SECRET || env.ADMIN_PASSCODE || "").trim(); return v && v.toLowerCase() !== uuid ? v : ""; })(),
     // CFBox-style advanced controls (ae/rm/qj/dkby/yxby):
     ae: false,   // API management: allow API to dynamically add preferred IPs
@@ -554,7 +555,7 @@ const ADMIN_FIELDS = [
   "proxyIpTxtEnabled", "proxyIpTxtUrl", "proxyIpTxtMode", "proxyIpTxtTtlSec",
   "raceDial", "upBatch", "xhttpPadding", "xhttpXmux",
   "fakeAliveBreaker", "dataBudgetMB", "subSignEnabled", "subSignSecret", "subSignTtlHours",
-  "homeChainEnabled", "adminPassHash", "adminPassSalt", "adminSessionVer", "adminStrict",
+  "homeChainEnabled", "adminPassHash", "adminPassSalt", "adminSessionVer", "adminStrict", "adminSecretEnvDisabled", "trojanPassword",
   "defaultsVersion",
 ];
 const REGIONS = ["direct","auto","HK","TW","JP","SG","US","KR","DE","SE","NL","FI","GB"]; // no CN: no mainland landing to select (2026-12-25)
@@ -689,6 +690,7 @@ function sanitizeConfig(input, base, warnings) {
   if ("subSignEnabled" in input) out.subSignEnabled = bool(input.subSignEnabled);
   if ("homeChainEnabled" in input) out.homeChainEnabled = bool(input.homeChainEnabled);
   if ("adminStrict" in input) out.adminStrict = bool(input.adminStrict);
+  if ("adminSecretEnvDisabled" in input) out.adminSecretEnvDisabled = bool(input.adminSecretEnvDisabled);
   // Hash only (panel endpoint computes it); plaintext never stored.
   if ("adminPassHash" in input && /^[0-9a-f]{64}$/.test(str(input.adminPassHash, 64)))
     out.adminPassHash = str(input.adminPassHash, 64);
@@ -1117,6 +1119,12 @@ async function loadConfigInner(env, url, opts, gen) {
         const envRaceDial = cfg.raceDial; // false only on explicit RACE_DIAL off
         const envUpBatch = cfg.upBatch; // false only on explicit UP_BATCH off
         Object.assign(cfg, sanitizeConfig(saved, cfg));
+        // Item18 tombstones: explicit "" in saved config revokes
+        // env-seeded secrets (sanitize drops empty = keep, so
+        // apply here); reset writes these + adminSecretEnvDisabled.
+        if (saved.trojanPassword === "") cfg.trojanPassword = "";
+        if (saved.subSignSecret === "") cfg.subSignSecret = "";
+        if (saved.adminSecretEnvDisabled) cfg.adminSecretEnv = "";
         // Only the WSPATH variable fixes the path; unset, the
         // default random path wins over any saved KV wsPath.
         cfg.wsPath = envWsPath;
@@ -3830,9 +3838,18 @@ async function buildCfboxSubscription(cfg, ctx) {
     usedNames.add(name);
     return buildNodeUrl(c, it.ip, it.port, name, "vless", "ws", undefined, false);
   });
+  // Item13/12: panel total + preview must use this same
+  // picked set, not the legacy collectNodes set.
+  const pickedItems = picked.map((it, i) => ({
+    name: links[i] ? decodeURIComponent(links[i].split("#")[1] || "") : "",
+    address: it.ip, port: Number(it.port) || 443,
+    protocol: "vless", transport: "ws",
+    region: preferredRegion(it),
+  }));
   return { body: btoa(unescape(encodeURIComponent(links.join("\n")))),
            nodeCount: links.length, sourcesOk,
-           sourcesTotal: uniqUrls.length };
+           sourcesTotal: uniqUrls.length, pickedItems,
+           poolCount: poolItems ? poolItems.length : items.length };
 }
 
 const CLIENT_ALIASES = {
@@ -7052,6 +7069,7 @@ var TXT=[["subSignSecret","签名密钥","password","留空自动生成"],
 ["proxyIpTxtMode","缓存模式","text","merge=合并（默认）/ replace=替换，填错按 merge"],
 ["proxyIpTxtTtlSec","缓存有效期(秒)","number","默认 3600，范围 60-86400"]];
 var chkMap={},txtMap={};CHK.forEach(function(c){chkMap[c[0]]=c});TXT.forEach(function(t){txtMap[t[0]]=t});
+// Style cascade order is load-bearing: main -> sty -> seam -> FX; do not merge/reorder.
 var sty=document.createElement("style");sty.textContent=".sticky-save{position:sticky;bottom:10px;z-index:40;background:rgba(4,16,31,.94);border:1px solid rgba(96,165,250,.35);border-radius:14px;padding:10px;box-shadow:0 14px 40px rgba(0,0,0,.45)}"+
 
 "#outboundCard .ob-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:100%;box-sizing:border-box;align-items:stretch}"+
@@ -7075,7 +7093,7 @@ var sty=document.createElement("style");sty.textContent=".sticky-save{position:s
 "#outboundCard .ob-sign-row button{flex:none;width:auto;height:auto;margin:0}"+
 "#outboundCard .ob-sign-out{width:100%;max-width:100%;box-sizing:border-box;margin-top:8px;overflow-wrap:anywhere}"+\n".subinfo{max-width:100%;box-sizing:border-box;overflow:visible}"+
 ".sub-row code{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-all}"+\n".cfg-chip b{font-weight:600;font-size:13px;color:#cfe6ff;white-space:nowrap}.cfg-chip i{font-style:normal;color:#7dd3fc;overflow-wrap:anywhere;text-align:right}"+\n".cfg-chip.wide{grid-column:1/-1;justify-content:flex-start}.cfg-chip.wide i{white-space:normal;overflow-wrap:anywhere;word-break:break-all;min-width:0}"+\n"@media(max-width:640px){.cfg-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}"+
-"@media(max-width:900px){#outboundCard .ob-grid{grid-template-columns:1fr}#outboundCard .ob-col{grid-template-rows:auto auto;height:auto}#outboundCard .ob-group{height:auto}#outboundCard .ob-col>.ob-group:first-child .ob-chks{min-height:0}}@media(max-width:640px){#outboundCard .ob-fields{grid-template-columns:1fr}#outboundCard .ob-chks{grid-template-columns:1fr 1fr}}";
+"@media(max-width:900px){#outboundCard .ob-grid{grid-template-columns:1fr}#outboundCard .ob-group{height:auto}#outboundCard .ob-col>.ob-group:first-child .ob-chks{min-height:0}}@media(max-width:640px){#outboundCard .ob-fields{grid-template-columns:1fr}}";
 document.head.appendChild(sty);
 var card=document.createElement("section");card.className="card adv";
 var h2=document.createElement("h2");h2.innerHTML='<span class="card-num">11</span><span data-i18n="outbound">出站签名</span>';card.appendChild(h2);
@@ -7300,22 +7318,11 @@ if(typeof loaded!=="undefined"&&loaded)window.__cfpulseLoaded();
 // scroll anchor preserved, reduced-motion = instant switch.
 var seamStyle=document.createElement("style");
 seamStyle.textContent=
-"#modeSeam{position:fixed;inset:0;z-index:40;pointer-events:none;overflow:hidden;opacity:0}"+
-"#modeSeam .seam-core{position:absolute;left:50%;top:0;height:100%;width:2px;transform:translateX(-50%) scaleY(0);transform-origin:50% 50%;background:linear-gradient(180deg,transparent,#fde68a 18%,#fffbeb 50%,#fde68a 82%,transparent);box-shadow:0 0 18px 3px rgba(250,204,21,.85),0 0 64px 14px rgba(245,158,11,.35)}"+
-"#modeSeam .seam-glow{position:absolute;left:50%;top:0;height:100%;width:min(42vw,460px);transform:translateX(-50%) scaleX(.02);opacity:0;background:linear-gradient(90deg,transparent,rgba(255,244,190,.20) 30%,rgba(255,255,255,.34) 50%,rgba(255,244,190,.20) 70%,transparent);filter:blur(6px);mix-blend-mode:screen}"+
-"#modeSeam.open{opacity:1}#modeSeam.open .seam-core{animation:seamCoreOpen .62s cubic-bezier(.2,.8,.2,1) both}"+
-"#modeSeam.open .seam-glow{animation:seamGlowOpen .62s ease-out both}"+
-"#modeSeam.close{opacity:1}#modeSeam.close .seam-core{animation:seamCoreClose .5s cubic-bezier(.4,0,.6,1) both}"+
-"#modeSeam.close .seam-glow{animation:seamGlowClose .5s ease-in both}"+
-"@keyframes seamCoreOpen{0%{transform:translateX(-50%) scaleY(0);opacity:0}28%{transform:translateX(-50%) scaleY(1);opacity:1}100%{transform:translateX(-50%) scaleY(1);opacity:0}}"+
-"@keyframes seamGlowOpen{0%,18%{transform:translateX(-50%) scaleX(.02);opacity:0}45%{opacity:1}100%{transform:translateX(-50%) scaleX(1);opacity:0}}"+
-"@keyframes seamCoreClose{0%{transform:translateX(-50%) scaleY(1) scaleX(3);opacity:0}35%{opacity:1}100%{transform:translateX(-50%) scaleY(0);opacity:0}}"+
-"@keyframes seamGlowClose{0%{transform:translateX(-50%) scaleX(1);opacity:0}40%{opacity:.9}100%{transform:translateX(-50%) scaleX(.02);opacity:0}}"+
 "body.mode-anim-adv .adv,body.mode-anim-adv .advonly,body.mode-anim-adv .hud-nav.adv-nav{animation:advIn .8s both}"+
 "#modeSeam{display:none!important}"+
 "body.mode-anim-std .adv,body.mode-anim-std .advonly,body.mode-anim-std .hud-nav.adv-nav{animation:seamConceal .2s ease-in both}"+
 "@keyframes seamConceal{to{opacity:0;transform:translateX(10px);filter:blur(2px)}}"+
-"@media(prefers-reduced-motion:reduce){#modeSeam{display:none}body.mode-anim-adv .adv,body.mode-anim-adv .advonly,body.mode-anim-std .adv,body.mode-anim-std .advonly{animation:none}}";
+"@media(prefers-reduced-motion:reduce){#modeSeam{display:none}body.mode-anim-adv .adv,body.mode-anim-adv .advonly,body.mode-anim-std .adv,body.mode-anim-std .advonly,body.mode-anim-adv .hud-nav.adv-nav,body.mode-anim-std .hud-nav.adv-nav{animation:none}}";
 document.head.appendChild(seamStyle);
 var seam=document.createElement("div");seam.id="modeSeam";seam.setAttribute("aria-hidden","true");
 seam.innerHTML='<div class="seam-glow"></div><div class="seam-core"></div>';
@@ -7563,6 +7570,24 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
       eff = Object.assign({}, cfg, cleanPreview);
     }
     const isPreview = request.method === "POST";
+    // Item13/12: unified mode panel/preview count the exact
+    // subscription builder output; legacy mode keeps old set.
+    if (eff.cfboxSubMode !== false) {
+      const built = await buildCfboxSubscription(eff, null);
+      const byRegion = { HK: 0, JP: 0, SG: 0, US: 0, OTHER: 0 };
+      for (const n of built.pickedItems)
+        byRegion[byRegion[n.region] != null ? n.region : "OTHER"]++;
+      const poolCount = eff.preferredMode === "random" ||
+        eff.preferredMode === "off" ? 0
+        : (sourceCache.items.length || built.poolCount || 0);
+      return jsonResp({ total: built.nodeCount, byRegion,
+        coldFallback: 0, quotaTopup: 0, mode: eff.preferredMode,
+        pool: poolCount,
+        poolState: poolCount > 0 ? "ok" : "empty",
+        preview: isPreview,
+        ...(isPreview ? { nodes: built.pickedItems } : {}),
+      });
+    }
     const nodes = await collectNodes(eff, null, false,
       isPreview ? { isolated: true } : undefined);
     if (eff.echEnabled) {
@@ -8019,23 +8044,26 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
   if (sub === "/api/config" && request.method === "DELETE") {
     const kv = kvOf(env);
     if (!kv) return jsonResp({ error: "KV 未绑定，无可重置的保存配置" }, 501);
-    // Reset must not silently reopen the legacy entry: keep the
-    // decoupled credential + strict flag across a config reset.
-    let keep = null;
+    // Item18: reset keeps decoupled credential, writes env-secret
+    // tombstones (no silent revival), clears pool/txt caches.
+    let keep = { defaultsVersion: 22, trojanPassword: "",
+      subSignSecret: "", socks5: "", adminSecretEnvDisabled: true };
     try { const prev = await kv.get(CONFIG_KEY, "json");
       if (prev && (prev.adminPassHash || prev.adminStrict))
-        keep = { adminPassHash: prev.adminPassHash || "",
+        Object.assign(keep, { adminPassHash: prev.adminPassHash || "",
                  adminPassSalt: prev.adminPassSalt || "",
                  adminSessionVer: prev.adminSessionVer || 0,
-                 adminStrict: Boolean(prev.adminStrict) };
+                 adminStrict: Boolean(prev.adminStrict) });
     } catch (e) { return jsonResp({ error: "KV 读取失败，未重置" }, 502); }
-    if (keep) { const putErr = await kvPutConfig(kv, keep);
-      if (putErr) return putErr; }
-    else { try { await kv.delete(CONFIG_KEY); }
-      catch (e) { return jsonResp({ error: "KV 删除失败，未重置" }, 502); } }
+    const putErr = await kvPutConfig(kv, keep);
+    if (putErr) return putErr;
+    const cleared = [];
+    for (const k of ["subcache:last", "proxyip-txt-cache"]) {
+      try { await kv.delete(k); cleared.push(k); } catch (e) {}
+    }
     sourceCache = { timestamp: 0, key: "", items: [], stats: [] };
      cfgGeneration++; subBodyCache.clear();cfgCache = { key: "", cfg: null, expiresAt: 0 };
-    return jsonResp({ ok: true });
+    return jsonResp({ ok: true, cfgRev: await cfgRevOf(keep), cleared });
   }
   return jsonResp({ error: "not found" }, 404);
 }
