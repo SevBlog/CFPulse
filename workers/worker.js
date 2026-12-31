@@ -43,7 +43,7 @@
 //   CFIP_URL  (optional)          Preferred-IP list URL (IP:PORT#remark lines),
 //                                 aggregate mode only (ADDAPI-style)
 //   SUB / GENERATOR_URL (optional) Preferred-subscription generator domain
-//                                 (WorkerVless2sub/edgetunnel SUB), generator
+//                                 (WorkerVless2sub/参考实现 SUB), generator
 //                                 mode only; default sub.cmliussss.net
 //   CFIP_COUNT(optional)          Max preferred-IP nodes, default 999, 0 = off
 //   DOH_URL   (optional)          DNS-over-HTTPS endpoint for UDP DNS,
@@ -69,7 +69,7 @@
 // TCP only. VLESS UDP is therefore handled as follows:
 //   - UDP port 53 (DNS): forwarded over DNS-over-HTTPS, so Android
 //     clients whose DNS goes through the tunnel still resolve.
-//   - Any other UDP (QUIC/HTTP3, games, WireGuard, voice): rejected.
+//   - Any other UDP (QUIC/HTTP3, games, voice): rejected.
 //     Clients fall back to TCP for web traffic; pure-UDP apps won't work.
 //     For full UDP keep the container edition (node-ws-lite Docker image).
 
@@ -77,12 +77,12 @@ import { connect } from "cloudflare:sockets";
 
 // Single source of truth for the release shown on the login card,
 // admin panel, status API and response headers. Bump on release.
-const CFPULSE_VERSION = "v1.1.0";
+const CFPULSE_VERSION = "v1.3.6";
 
 const DEFAULT_CFIP_URL =
   "https://raw.githubusercontent.com/SevBlog/WorkerVless2sub/refs/heads/main/addressesapi.txt";
 // Generator mode is NOT an IP list: it calls a WorkerVless2sub /
-// edgetunnel "SUB" subscription generator domain (see
+// 参考实现 "SUB" subscription generator domain (see
 // generatorApiUrl). Default is cmliu's public generator.
 const DEFAULT_GENERATOR_URL = "sub.cmliussss.net";
 
@@ -125,6 +125,25 @@ const BUILTIN_PREFERRED_DOMAINS = [
   "777.ai7777777.xyz#优选域名 777.ai7777777.xyz",
 ];
 
+// High-frequency quality sources (2026-12-28 quality round 2,
+// Lain supplied via 优选源站 nav): half-hourly/hourly monitored
+// lists, fresher than static aggregations.
+const HIGH_FREQ_SOURCES = [
+  "https://bestcf.pages.dev/vps789/top100.txt",
+  "https://raw.githubusercontent.com/ymyuuu/IPDB/refs/heads/main/BestCF/bestcfv4.txt",
+  "https://raw.githubusercontent.com/LancelotRar/best-cf-ips/refs/heads/main/best-cf-ip-scanned-top100.txt",
+  // Round 4 (2026-12-28): meishero 404 + zhixuanwang HTML (0 parsed)
+  // replaced by live-checked high-frequency lists.
+  "https://raw.githubusercontent.com/yuanxiawan/cfipv4db/refs/heads/main/cfip.txt",
+  "https://raw.githubusercontent.com/joname1/BestCFip/refs/heads/main/ipv4.txt",
+  "https://raw.githubusercontent.com/cdngogo/CFIP/refs/heads/main/best_ips.txt",
+  "https://raw.githubusercontent.com/bigshark1024/cfip/refs/heads/main/best_ips.txt",
+  "https://raw.githubusercontent.com/fnxa0524/best-cf/refs/heads/main/best-cf-ipv4.txt",
+  "https://bestcf.pages.dev/tiancheng/all.txt",
+  "https://bestcf.pages.dev/domain/mini.txt",
+  "https://bestcf.pages.dev/nirevil/ipv4.txt",
+  "https://bestcf.pages.dev/gslege/Cfxyz.txt",
+];
 const CARRIER_MEASURED_SOURCES = [
   "https://bestcf.pages.dev/wetest/ipv4.txt",
   "https://bestcf.pages.dev/cfyes/ipv4.txt",
@@ -134,7 +153,7 @@ const CARRIER_MEASURED_SOURCES = [
   "https://raw.githubusercontent.com/yuanxiawan/cfipv4db/main/CNchina.txt",
 ];
 
-// Prefilled aggregation sources (bestcf multi-region lists
+// Prefilled aggregation sources (优选源站 multi-region lists
 // first). Region remarks inside the lists drive region filtering for
 // HK/TW/JP/SG/US/KR/DE/SE/NL/FI/GB. Lines starting with # are comments.
 const DEFAULT_PREFERRED_SOURCES = [
@@ -149,6 +168,8 @@ const DEFAULT_PREFERRED_SOURCES = [
   // "中国优选").
   "# 国内三网实测源（落地境外colo，按真实机房标记）",
   ...CARRIER_MEASURED_SOURCES,
+  "# 高频优质源（半小时/每小时监测更新）",
+  ...HIGH_FREQ_SOURCES,
   "# 港/日/新分地区源（天诚/S5公益，地区备注在源内）",
   "https://bestcf.pages.dev/tiancheng/hk.txt",
   "https://bestcf.pages.dev/tiancheng/jp.txt",
@@ -159,7 +180,7 @@ const DEFAULT_PREFERRED_SOURCES = [
   "https://bestcf.pages.dev/s5gy/hk.txt",
   "https://bestcf.pages.dev/s5gy/jp.txt",
   "https://bestcf.pages.dev/s5gy/sg.txt",
-  "# bestcf 多地区优选（地区备注在源内，指定地区时按备注筛选）",
+  "# 多地区优选源（地区备注在源内，指定地区时按备注筛选）",
   "https://bestcf.pages.dev/cmliu/all.txt",
   "https://bestcf.pages.dev/domain/ygkkk/all.txt",
   "https://bestcf.pages.dev/domain/qms/all.txt",
@@ -243,7 +264,7 @@ function parseUuid(uuid) {
   return bytes;
 }
 
-// A generator address is a domain (edgetunnel SUB style), not an
+// A generator address is a domain (参考实现 SUB style), not an
 // IP-list URL. Accept "sub.example.com", "https://sub.example.com"
 // or a pasted ".../sub?host=..." link and keep only the host[:port].
 function normalizeGenerator(value) {
@@ -252,7 +273,7 @@ function normalizeGenerator(value) {
   v = v.replace(/^https?:\/\//, "").split(/[/?#]/)[0];
   return /^[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/.test(v) ? v : "";
 }
-// Call the generator the privacy-preserving way newer edgetunnel
+// Call the generator the privacy-preserving way newer 参考实现
 // does for sub:// sources: placeholder host + all-zero UUID, take
 // only address:port#remark from the returned nodes. The real UUID
 // and domain are never sent to the (possibly third-party) generator.
@@ -339,15 +360,17 @@ function getConfig(env, requestUrl) {
     wsPathFixed: Boolean(String(env.WSPATH || "").trim()),
     wsPath: String(env.WSPATH || "").trim()
       ? normalizePath(env.WSPATH, "/") : "/",
-    subPath: normalizePath(env.SUB_PATH, uuid ? "/" + uuid + "/sub" : "/sub"),
+    subPath: String(env.SUB_PATH || "").trim() ? normalizePath(env.SUB_PATH, "") : "", // public alias only; unset = empty, never the UUID hidden path
     subToken: String(env.SUB_TOKEN || "").trim(),
     cfipUrl: String(env.CFIP_URL || "").trim() || DEFAULT_CFIP_URL,
     cfipCount: (() => {
-      const n = parseInt(env.CFIP_COUNT, 10);
-      return Number.isNaN(n) ? 999 : Math.max(0, Math.min(999, n)); // default AND hard ceiling 999 (Lain 2026-12-24); env cannot raise past 999
+      const raw = String(env.CFIP_COUNT ?? "").trim();
+      if (!raw) return null; // empty = unlimited (full pool, no cap)
+      const n = parseInt(raw, 10);
+      return Number.isNaN(n) || n <= 0 ? null : n; // 0 is not special: treated as blank (unlimited); native/preferred have their own switches
     })(),
     dohUrl: normalizeDoh(env.CUSTOM_DNS || env.CUSTOMDNS || env.DOH_URL, UNIFIED_DOH_DEFAULT), // unified DoH mirror
-    alpn: ["","h3","h2","http/1.1","h3,h2","h2,http/1.1","h3,h2,http/1.1"].includes(String(env.ALPN || "").trim()) ? String(env.ALPN || "").trim() : "", // default empty: no alpn in share links (cfnew/CFBox form)
+    alpn: ["","h3","h2","http/1.1","h3,h2","h2,http/1.1","h3,h2,http/1.1"].includes(String(env.ALPN || "").trim()) ? String(env.ALPN || "").trim() : "", // default empty: no alpn in share links (参考实现形式)
     // Admin-managed fields (KV overrides these defaults):
     customIps: "",
     // Native domain node ON by default: it is the known-good baseline.
@@ -376,7 +399,7 @@ function getConfig(env, requestUrl) {
     xhttpPath: normalizePath(env.XHTTPPATH, "/xhttp"),
     xhttpMode: "packet-up", // packet-up | stream-up | stream-one | auto
     // A/B transport switches: raceDial (v17) and upBatch (v18,
-    // cfnew Grain-style uplink coalescing) default ON for speed;
+    // 参考实现 Grain-style uplink coalescing) default ON for speed;
     // RACE_DIAL/UP_BATCH=0/false/no/off or the panel toggle turns
     // each off, and a panel save at the current defaultsVersion
     // then sticks. A saved KV value wins over env, except the
@@ -455,6 +478,14 @@ function getConfig(env, requestUrl) {
     // per-domain success memory (isolate-only, no subscription
     // change; reorders/skips only after observed failure).
     fakeAliveBreaker: true,
+    // Anti-abuse (2026-12-30): per-session data budget, up+down
+    // combined; 0 = unlimited. Panel-adjustable; env seed
+    // DATA_BUDGET_MB. Private/reserved target blocking is
+    // unconditional (isBlockedTarget in dialUpstream).
+    dataBudgetMB: (() => {
+      const n = parseInt(String(env.DATA_BUDGET_MB ?? "").trim(), 10);
+      return Number.isNaN(n) ? 2048 : Math.max(0, Math.min(1048576, n));
+    })(),
     // Signed subscription token decoupled from UUID: OFF by
     // default, existing /<UUID>/sub untouched. When enabled with
     // a secret, /sub?st=v1.<exp>.<hmac> works and can be revoked
@@ -462,8 +493,8 @@ function getConfig(env, requestUrl) {
     subSignEnabled: false,
     subSignSecret: String(env.SUB_SIGN_SECRET || "").trim(),
     subSignTtlHours: 720,
-    // Home chain (2026-12-24): client -> CF front node -> VPN Gate
-    // volunteer residential exit (OpenVPN over TCP), served ONLY as
+    // Home chain (2026-12-24): client -> CF front node -> 住宅出口源
+    // volunteer residential exit (住宅协议 over TCP), served ONLY as
     // a separate Clash/Mihomo YAML subscription (?client=clash-home
     // or ?target=vg), never mixed into the ordinary subscription.
     // Default OFF: endpoint answers 403 and the panel client list
@@ -483,7 +514,7 @@ function getConfig(env, requestUrl) {
     qj: false,   // downgrade chain: direct -> SOCKS5 -> ProxyIP fallback
     dkby: true,  // TLS only: only generate TLS nodes (no 80/non-TLS ports)
     yxby: true,  // preferred on: off = native address only
-    defaultsVersion: 19, // v19 carrier-measured sources merge (2026-12-24); v17/v18 raceDial/upBatch forcing REMOVED (emergency rollback, saved false respected); EMERGENCY ROLLBACK 2026-12-24: raceDial/upBatch default OFF again (v17/v18 broke upstream); v16 default999 (Lain 2026-12-24); v15 quantity+interleave (cap800, no tier blocks); v14 sub slim (cap160, mirror sources trimmed, last-good pool); v13 random-region+preferred domains; v12 ECH223 preset; v11 sub cache+cap299; v2 native+ECH off; v3 299; v4 CFPulse; v5 HK/JP/SG; v6 hidden sub; v7 ae/rm/qj/dkby/yxby; v8 ALPN empty; v9/v10 ECH migration removed (ECH opt-in only, default off)
+    defaultsVersion: 22, // v22 dead-source swap (2026-12-28); v20 high-freq sources merge (2026-12-28); v19 carrier-measured sources merge (2026-12-24); v17/v18 raceDial/upBatch forcing REMOVED (emergency rollback, saved false respected); EMERGENCY ROLLBACK 2026-12-24: raceDial/upBatch default OFF again (v17/v18 broke upstream); v16 default999 (Lain 2026-12-24); v15 quantity+interleave (cap800, no tier blocks); v14 sub slim (cap160, mirror sources trimmed, last-good pool); v13 random-region+preferred domains; v12 ECH223 preset; v11 sub cache+cap299; v2 native+ECH off; v3 299; v4 CFPulse; v5 HK/JP/SG; v6 hidden sub; v7 ae/rm/qj/dkby/yxby; v8 ALPN empty; v9/v10 ECH migration removed (ECH opt-in only, default off)
     echDomain: "cloudflare-ech.com",
     echDoh: normalizeDoh(env.CUSTOM_DNS || env.CUSTOMDNS || env.DOH_URL, UNIFIED_DOH_DEFAULT), // unified DoH mirror
     preferredMode: "aggregate", // aggregate | generator | random | off
@@ -517,7 +548,7 @@ const ADMIN_FIELDS = [
   "chainEnabled", "chainProfiles", "chainNodeRules", "chainFallbackDirect",
   "proxyIpTxtEnabled", "proxyIpTxtUrl", "proxyIpTxtMode", "proxyIpTxtTtlSec",
   "raceDial", "upBatch", "xhttpPadding", "xhttpXmux",
-  "fakeAliveBreaker", "subSignEnabled", "subSignSecret", "subSignTtlHours",
+  "fakeAliveBreaker", "dataBudgetMB", "subSignEnabled", "subSignSecret", "subSignTtlHours",
   "homeChainEnabled", "adminPassHash", "adminPassSalt", "adminSessionVer", "adminStrict",
   "defaultsVersion",
 ];
@@ -544,14 +575,18 @@ function sanitizeConfig(input, base, warnings) {
   // it back through panel/API for any DoH field.
   const doh = (v, fallback) => normalizeDoh(str(v, 500), fallback);
   if ("wsPath" in input) out.wsPath = normalizePath(str(input.wsPath, 200).split("?")[0], base.wsPath); // query (ed=) never belongs in wsPath: routing compares pathname only
-  if ("subPath" in input) out.subPath = normalizePath(str(input.subPath, 200).split("?")[0], base.subPath);
+  if ("subPath" in input) { const v = str(input.subPath, 200).split("?")[0].trim(); out.subPath = v ? normalizePath(v, "") : ""; } // empty = no public alias
   if ("cfipUrl" in input) {
     const v = str(input.cfipUrl, 500);
     out.cfipUrl = /^https:\/\//.test(v) ? v : base.cfipUrl;
   }
   if ("cfipCount" in input) {
-    const n = parseInt(input.cfipCount, 10);
-    out.cfipCount = Number.isNaN(n) ? base.cfipCount : Math.max(0, Math.min(999, n)); // hard ceiling 999 (Lain 2026-12-24); panel cannot raise past 999
+    const raw = input.cfipCount;
+    if (raw === null || String(raw).trim() === "") out.cfipCount = null; // empty = unlimited (full pool, no cap)
+    else {
+      const n = parseInt(raw, 10);
+      out.cfipCount = Number.isNaN(n) ? base.cfipCount : (n <= 0 ? null : n); // 0 not special -> blank/unlimited
+    }
   }
   if ("customIps" in input) out.customIps = str(input.customIps, 20000);
   if ("includeNative" in input) out.includeNative = bool(input.includeNative);
@@ -619,6 +654,17 @@ function sanitizeConfig(input, base, warnings) {
     out.socks5 = str(input.socks5, 500);
   if ("echEnabled" in input) out.echEnabled = bool(input.echEnabled);
   if ("cfboxSubMode" in input) out.cfboxSubMode = bool(input.cfboxSubMode);
+  // A-scheme protocol lock (2026-12-31, item 2): the unified
+  // (CFBox-form) subscription always issues VLESS+WS+TLS, so in
+  // unified mode VLESS cannot be switched off -- a stored false
+  // used to ship VLESS nodes the server then rejected (dead
+  // nodes). Force the effective/stored value on; the panel
+  // checkbox is checked+disabled to say so. Trojan/xhttp stay
+  // panel switches for the legacy builder only (cfboxSubMode
+  // off, API-set), where enableVless=false is still honoured.
+  if ((("cfboxSubMode" in out) ? out.cfboxSubMode : base.cfboxSubMode) !== false &&
+      ("enableVless" in input || "cfboxSubMode" in input))
+    out.enableVless = true;
   if ("echMode" in input) out.echMode = ["dynamic", "static"].includes(input.echMode) ? input.echMode : "dynamic";
   // Unified DoH: any of the three legacy fields sets all three.
   // Priority echClientDoh > echDoh > dohUrl (canonical first).
@@ -631,6 +677,10 @@ function sanitizeConfig(input, base, warnings) {
   for (const k of ["raceDial", "upBatch", "xhttpPadding", "xhttpXmux"])
     if (k in input) out[k] = bool(input[k]); // A/B switches (raceDial default on, rest off)
   if ("fakeAliveBreaker" in input) out.fakeAliveBreaker = bool(input.fakeAliveBreaker);
+  if ("dataBudgetMB" in input) {
+    const n = parseInt(input.dataBudgetMB, 10);
+    out.dataBudgetMB = Number.isNaN(n) ? 2048 : Math.max(0, Math.min(1048576, n)); // 0 = unlimited
+  }
   if ("subSignEnabled" in input) out.subSignEnabled = bool(input.subSignEnabled);
   if ("homeChainEnabled" in input) out.homeChainEnabled = bool(input.homeChainEnabled);
   if ("adminStrict" in input) out.adminStrict = bool(input.adminStrict);
@@ -780,7 +830,7 @@ function subBodyFingerprint(cfg, clientParam, uaClient, fragForm) {
      "_configDegraded", "_configSource",
      "adminPassHash", "adminSecretEnv"].includes(k) ? undefined : v) +
     "|" + (clientParam || "") + "|" + (uaClient || "") + "|" +
-    fragForm + "|" + echCache.key + "@" + echCache.config;
+    fragForm + "|" + CFPULSE_VERSION + "|" + echCache.key + "@" + echCache.config;
 }
 async function subBodyKvKey(fingerprint) {
   return "subbody:" + (await sha256Hex(fingerprint)).slice(0, 32);
@@ -846,13 +896,30 @@ async function writeSubBodyKv(cfg, fingerprint, entry, opts) {
       fallbackCount: entry.fallbackCount || 0,
       coldFallbackCount: 0,
       quotaTopupCount: entry.quotaTopupCount || 0,
-      cfgRev: cfg._cfgRev || "none", fingerprint,
+      cfgRev: cfg._cfgRev || "none", fingerprint, ver: CFPULSE_VERSION,
       expiresAt: Date.now() + SUB_BODY_KV_FRESH_MS });
-    const puts = [cfg._kv.put(await subBodyKvKey(fingerprint),
-      stored, { expirationTtl: 3600 })];
+    // KV write budget (2026-12-30 quota exhaustion): reads are
+    // cheap, writes are 1000/day. Skip a put whose stored body
+    // and config rev are already identical (pregen/write-back
+    // repeat the same body every cron round).
+    const targets = [];
+    if (!(opts && opts.onlyFast))
+      targets.push(await subBodyKvKey(fingerprint));
     if (opts && opts.fastKey && subBodyFastEligible(cfg))
-      puts.push(cfg._kv.put(opts.fastKey, stored,
-        { expirationTtl: 3600 }));
+      targets.push(opts.fastKey);
+    const puts = [];
+    for (const k of targets) {
+      let same = false;
+      try {
+        const cur = await cfg._kv.get(k, "json");
+        same = Boolean(cur && cur.body === entry.body &&
+          (cur.cfgRev || "none") === (cfg._cfgRev || "none") &&
+          cur.fingerprint === fingerprint && cur.ver === CFPULSE_VERSION &&
+          Date.now() < (cur.expiresAt || 0) - 5 * 60 * 1000);
+      } catch (e) {}
+      if (!same) puts.push(cfg._kv.put(k, stored, { expirationTtl: 3600 }));
+    }
+    if (!puts.length) return;
     await Promise.all(puts);
   } catch (e) { /* write-back is best effort */ }
 }
@@ -889,7 +956,7 @@ async function pregenSubBodies(env, ctx) {
   let hosts = [];
   try {
     const cur = await kvGetBounded(kv, "subbody:hosts", 2500);
-    if (Array.isArray(cur)) hosts = cur.filter(validHostname).slice(-8);
+    if (Array.isArray(cur)) hosts = cur.filter(validHostname).slice(-1); // KV write budget: latest host only, others write back on demand
   } catch (e) { return; }
   for (const host of hosts) {
     const cfg = await loadConfig(env, new URL("https://" + host + "/"));
@@ -900,7 +967,7 @@ async function pregenSubBodies(env, ctx) {
         const built = await buildSubscription(cfg, null, ua, ctx);
         await writeSubBodyKv(cfg,
           subBodyFingerprint(cfg, "", clientFromUa(ua), fragForm),
-          built, { fastKey: subBodyFastKey(host, fragForm) });
+          built, { fastKey: subBodyFastKey(host, fragForm), onlyFast: true });
       } catch (e) {
         logEvent("cron_subbody_error",
           { err: String(e && e.message || e).slice(0, 120) });
@@ -977,6 +1044,28 @@ async function cfgRevOf(saved) {
   if (!saved || typeof saved !== "object") return "none";
   return (await sha256Hex(canonicalJson(saved))).slice(0, 16);
 }
+// KV write failures (free-plan daily write quota exhausted =
+// error 10048, 2026-12-30: panel save hung then 1101/500) must
+// surface as a clear save error, never an uncaught 500.
+async function kvPutConfig(kv, value) {
+  try {
+    // Quota-exhausted KV put hangs >30s in Workers before
+    // throwing (observed 2026-12-30); bound it so the panel
+    // gets a clear error instead of a 1101/500 timeout.
+    const r = await raceTimeout(
+      Promise.resolve().then(() => kv.put(CONFIG_KEY, JSON.stringify(value))), 8000);
+    if (r === TIMEOUT)
+      return jsonResp({ error: "KV 写入超时未保存（今日免费写入额度可能已达上限；额度重置后 UTC 0 点再保存，或升级 Workers 付费计划）" }, 429);
+    return null;
+  }
+  catch (e) {
+    const m = String((e && e.message) || e || "");
+    const quota = /10048|free usage limit|quota|rate.?limit|429/i.test(m);
+    return jsonResp({ error: quota
+      ? "KV 写入额度已达今日免费上限，未保存；额度重置后（UTC 0 点）再保存，或升级 Workers 付费计划"
+      : "KV 写入失败，未保存（今日免费写入额度可能已达上限，UTC 0 点重置后再保存）" }, quota ? 429 : 502);
+  }
+}
 async function kvGetBounded(kv, key, ms) {
   const v = await raceTimeout(Promise.resolve().then(() => kv.get(key, "json")), ms);
   if (v === TIMEOUT) throw new Error("KV timeout");
@@ -1026,6 +1115,10 @@ async function loadConfigInner(env, url, opts, gen) {
         // Only the WSPATH variable fixes the path; unset, the
         // default random path wins over any saved KV wsPath.
         cfg.wsPath = envWsPath;
+        // Public alias must never default to / carry the UUID hidden
+        // subscription path (panel echo saved it back): treat as unset.
+        if (cfg.uuid && String(cfg.subPath || "").toLowerCase() ===
+            ("/" + cfg.uuid + "/sub").toLowerCase()) cfg.subPath = "";
         // One-time migration for configs saved by older builds, whose
         // defaults (ECH on, native node off) made subscriptions unusable
         // in clients without ECH. Until the panel saves once with
@@ -1039,7 +1132,7 @@ async function loadConfigInner(env, url, opts, gen) {
           // v3: preferred pool was too small and random global picks
           // buried near-region nodes. Raise the cap and merge in the
           // expanded default sources; panel save (v3) ends migration.
-          cfg.cfipCount = Math.max(cfg.cfipCount || 0, 299);
+          if (saved.cfipCount != null) cfg.cfipCount = Math.max(cfg.cfipCount || 0, 299); // absent/null = fresh unlimited default, never migrate to a cap (2026-12-28 panelMode-only config -> 999 bug)
           const have = new Set(String(cfg.preferredSources || "").split(/\r?\n/).map((x) => x.trim()));
           const extra = DEFAULT_PREFERRED_SOURCES.split("\n")
             .filter((x) => x.trim() && !x.startsWith("#") && !have.has(x.trim()));
@@ -1067,7 +1160,7 @@ async function loadConfigInner(env, url, opts, gen) {
         }
         if ((parseInt(saved.defaultsVersion, 10) || 0) < 8) {
           // v8: ALPN defaults to empty (no alpn param in share links,
-          // matching cfnew/CFBox). Force once; panel save (v8) then
+          // matching 参考实现). Force once; panel save (v8) then
           // respects the user's own ALPN choice again.
           cfg.alpn = "";
         }
@@ -1093,7 +1186,7 @@ async function loadConfigInner(env, url, opts, gen) {
           // updating through dead nodes / a reset-prone direct
           // path timed out and never received the fixed nodes.
           // Cap once at 299; panel save (v11) respects later edits.
-          if (cfg.cfipCount > 299) cfg.cfipCount = 299;
+          if (saved.cfipCount != null && cfg.cfipCount > 299) cfg.cfipCount = 299;
         }
         if ((parseInt(saved.defaultsVersion, 10) || 0) < 12) {
           // v12 reference alignment preset (2026-12-24): fill only
@@ -1123,7 +1216,7 @@ async function loadConfigInner(env, url, opts, gen) {
           // lists on a second host / duplicate of cfipUrl);
           // user-added sources are untouched. Panel save (v14)
           // then respects later edits.
-          if (cfg.cfipCount > 160) cfg.cfipCount = 160;
+          if (saved.cfipCount != null && cfg.cfipCount > 160) cfg.cfipCount = 160;
           const mirrors = new Set([
             "https://bestcf.tools12345.com/tiancheng/hk.txt",
             "https://bestcf.tools12345.com/tiancheng/jp.txt",
@@ -1148,13 +1241,13 @@ async function loadConfigInner(env, url, opts, gen) {
           // the exact v14 cap/default value 160 -> 800; a smaller
           // saved value was a deliberate slim choice and is kept.
           // Panel save (v15) then respects later edits, incl. 160.
-          if (cfg.cfipCount === 160) cfg.cfipCount = 800;
+          if (saved.cfipCount != null && cfg.cfipCount === 160) cfg.cfipCount = 800;
         }
         if ((parseInt(saved.defaultsVersion, 10) || 0) < 16) {
           // v16 default 999 (Lain 2026-12-24): raise only the
           // previous default 800; deliberate smaller values kept.
           // Panel save (v16) then respects later edits, incl. 800.
-          if (cfg.cfipCount === 800) cfg.cfipCount = 999;
+          if (saved.cfipCount != null && cfg.cfipCount === 800) cfg.cfipCount = 999;
         }
         if ((parseInt(saved.defaultsVersion, 10) || 0) < 19) {
           // v19 carrier-measured sources (2026-12-24): merge the
@@ -1171,6 +1264,29 @@ async function loadConfigInner(env, url, opts, gen) {
             .split(/\r?\n/)
             .filter((x) => x.trim() !== "https://addressesapi.090227.xyz/CloudFlareYes")
             .join("\n");
+        }
+        if ((parseInt(saved.defaultsVersion, 10) || 0) < 22) {
+          // v22 (2026-12-28 quality round 4): swap dead high-freq
+          // sources (meishero 404, zhixuanwang HTML) for live ones.
+          const dead = new Set([
+            "https://bestcf.pages.dev/zhixuanwang/ipv4-onlyip.txt",
+            "https://raw.githubusercontent.com/meishero/cf-bestip/refs/heads/main/best_ip_dianxin.txt",
+            "https://raw.githubusercontent.com/meishero/cf-bestip/refs/heads/main/best_ip_yidong.txt"]);
+          cfg.preferredSources = String(cfg.preferredSources || "")
+            .split(/\r?\n/).filter((x) => !dead.has(x.trim())).join("\n");
+          const have = new Set(String(cfg.preferredSources || "").split(/\r?\n/).map((x) => x.trim()));
+          const extra = HIGH_FREQ_SOURCES.filter((x) => !have.has(x));
+          if (extra.length) cfg.preferredSources =
+            (cfg.preferredSources ? cfg.preferredSources + "\n" : "") + extra.join("\n");
+        }
+        if ((parseInt(saved.defaultsVersion, 10) || 0) < 21) {
+          // v20 high-frequency quality sources (2026-12-28):
+          // merge-only into saved configs so live KV configs pick
+          // them up; user removals after a v20 panel save stick.
+          const have = new Set(String(cfg.preferredSources || "").split(/\r?\n/).map((x) => x.trim()));
+          const extra = HIGH_FREQ_SOURCES.filter((x) => !have.has(x));
+          if (extra.length) cfg.preferredSources =
+            (cfg.preferredSources ? cfg.preferredSources + "\n" : "") + extra.join("\n");
         }
         // v17/v18 raceDial/upBatch forcing REMOVED (emergency rollback): saved false respected.
       }
@@ -1198,45 +1314,45 @@ async function loadConfigInner(env, url, opts, gen) {
   return cfg;
 }
 
-// Variable registry (config summary B, 2026-12-25, cfnew-style
+// Variable registry (config summary B, 2026-12-25, 参考实现-style
 // single source): one schema drives the variables overview;
 // status card shows runtime data only. Storage stays flat KV.
 const VARIABLE_REGISTRY = [
-  ["region","基础","地区","direct",1],["cfipCount","基础","节点上限",999,1],
+  ["region","基础","地区","direct",1],["cfipCount","基础","节点上限","全量",1],
   ["preferredMode","基础","优选模式","aggregate",1],
-  ["enableVless","协议","VLESS",true,1],["enableTrojan","协议","Trojan",false,1],
+  ["enableVless","协议","VLESS（统一订阅锁定）",true,1],["enableTrojan","协议","Trojan",false,1],
   ["enableXhttp","协议","xhttp",false,0],["includeNative","协议","原生节点",true,0],
   ["includePreferredDomain","优选","优选域名",true,0],
   ["includePreferredIp","优选","优选IP",true,1],
-  ["includeCustom","优选","自定义节点",false,0],
+  ["includeCustom","优选","自定义节点",true,0],
   ["ipVersion","优选","IP版本","both",0],["carrierInclude","优选","运营商","",0],
   ["echEnabled","ECH","ECH",true,0],["echMode","ECH","ECH模式","dynamic",0],
   ["alpn","ECH","ALPN","",0],
-  ["proxyIpMode","出站","ProxyIP","auto",0],["chainEnabled","出站","链式代理",false,0],
-  ["homeChainEnabled","出站","家宽链式",false,0],
+  ["proxyIpMode","出站","ProxyIP","auto",0],["chainEnabled","出站","自定义链式出站",false,0],
   ["ae","高级","API管理",false,0],["rm","高级","地区匹配",true,0],
   ["qj","高级","降级控制",false,0],["dkby","高级","仅TLS",true,0],
   ["yxby","高级","优选控制",true,0],["raceDial","高级","竞速拨号",false,0],
   ["upBatch","高级","上行合包",false,0],
   ["fakeAliveBreaker","高级","假活熔断",true,0],
   ["subSignEnabled","高级","签名订阅",false,0],
-  ["wsPath","路径","WS路径","",0],["adminStrict","安全","严格模式",false,0],
+  ["adminStrict","安全","严格模式",false,0],
 ];
 function variablesList(cfg) {
   return VARIABLE_REGISTRY.map(([key, group, label, def, core]) => {
     let value = cfg[key];
     if (key === "alpn") value = value || "留空";
     if (key === "carrierInclude") value = value || "不限";
+    if (key === "cfipCount" && value == null) value = "全量";
     const changed = String(value == null ? "" : value) !==
       String(def == null ? "" : def) &&
       !(key === "alpn" && value === "留空") &&
-      !(key === "carrierInclude" && value === "不限");
+      !(key === "carrierInclude" && value === "不限") &&
+      !(key === "cfipCount" && value === "全量");
     return { key, group, label, core: Boolean(core),
       value: typeof value === "boolean" ? (value ? "开" : "关")
         : String(value == null ? "" : value),
       changed,
-      source: key === "wsPath" && cfg.wsPathFixed
-        ? "环境变量·锁定" : changed ? "已保存" : "默认" };
+      source: changed ? "已保存" : "默认" };
   });
 }
 
@@ -1281,6 +1397,7 @@ function publicConfig(cfg) {
   out.hasSubToken = Boolean(cfg.subToken);
   out.hasSubSignSecret = Boolean(cfg.subSignSecret);
   out.hasAdminPass = Boolean(cfg.adminPassHash || cfg.adminSecretEnv);
+  if (cfg.uuid && String(out.subPath || "").toLowerCase() === ("/" + cfg.uuid + "/sub").toLowerCase()) out.subPath = "";
   out.subUrlPath = "/" + cfg.uuid + "/sub"; // panel via /admin must still show the real subscription path
   delete out.adminPassHash; delete out.adminPassSalt;
   delete out.adminSessionVer; // credential material never leaves
@@ -1383,7 +1500,7 @@ function parseIpList(text, allowAnyPort) {
         if (m) m = [m[0], m[1], "443", m[2]];
       }
       if (!m) {
-        // Bare IPv6 without port/brackets (bestcfv6 lists): default 443.
+        // Bare IPv6 without port/brackets (优选源站v6 lists): default 443.
         m = value.match(/^([0-9a-fA-F]*:[0-9a-fA-F:]+)(?:#(.*))?$/);
         if (m) { host = m[1]; port = 443; remark = m[2] || ""; version = "v6";
           const key6 = host + ":" + port;
@@ -1393,7 +1510,7 @@ function parseIpList(text, allowAnyPort) {
           continue; }
       }
       if (!m) {
-        // Bare host/domain without port (bestcf domain lists): default 443.
+        // Bare host/domain without port (优选源站 domain lists): default 443.
         // Flagged bareDomain: custom assembly adds the :80 twin
         // when TLS-only (dkby) is off (Lain 2026-12-26).
         m = value.match(/^([A-Za-z0-9._-]+\.[A-Za-z]{2,})(?:#(.*))?$/);
@@ -1551,14 +1668,14 @@ async function fetchEchConfigInner(cfg, key, isolated) {
 // Share-link forms: dynamic ech=<echDomain>+<client DoH>,
 // percent-ENCODED as one query value
 // (ech=cloudflare-ech.com%2Bhttps%3A%2F%2F223.5.5.5%2Fdns-query,
-// the cfnew form). The previous literal form
+// the 参考实现 form). The previous literal form
 // (ech=cloudflare-ech.com+https://223.5.5.5/dns-query) was
 // dropped by v2rayN on import: standard query parsing decodes
 // '+' as a space, so EchConfigList arrived corrupted/empty
 // and nodes connected plaintext-GREASE (Lain capture
 // 2026-12-25, 112/112 plain). NOTE: a 2026-12-24 record says
 // the phone client sent only GREASE with the encoded form --
-// phone must be retested after this change; desktop cfnew
+// phone must be retested after this change; desktop 参考实现
 // encoded form is proven. Static ech=<base64 ECHConfigList>
 // likewise percent-encoded ('+'/'/'/'=' would corrupt).
 //
@@ -1566,7 +1683,7 @@ async function fetchEchConfigInner(cfg, key, isolated) {
 // EVERY TLS node carries ECH -- no port gate (non-443 TLS
 // ports included), no native/backup plaintext control, no
 // plaintext twins, no scope field. ECH is a single switch,
-// independent of fingerprint (CFBox/cfnew form). Non-443 ECH
+// independent of fingerprint (参考实现 form). Non-443 ECH
 // compatibility is unverified (a 2026-12-24 all-port
 // expansion was rolled back); verify per port class.
 function echParam(cfg) {
@@ -1819,7 +1936,7 @@ function randomOfficialIps(count, port) {
 // background refresh still runs and the next update serves the
 // real pool. Switches are honoured: includePreferredIp off =
 // domains only, includePreferredDomain off = official only
-// (caller already gates yxby / preferredMode off / cfipCount 0).
+// (caller already gates yxby / preferredMode off).
 // Hard compatibility filters stay (CF HTTPS port, filterPorts,
 // ipVersion); soft remark filters (region/carrier) are bypassed
 // for the fallback tail only and names stay honest
@@ -1888,6 +2005,8 @@ async function cappedText(resp, cap) { return cappedTextStream(resp, cap); }
 function sourceQuality(url) {
   const u = String(url || "").toLowerCase();
   if (u.includes("addressescsv.csv")) return { q: -160, cls: "csv" };
+  if (/vps789|ymyuuu\/ipdb|lancelotrar|nirevil|domain\/mini|tiancheng\/all|yuanxiawan\/cfipv4db|joname1|cdngogo|bigshark1024|fnxa0524/.test(u))
+    return { q: -150, cls: "fresh" };
   if (/\/(wetest|cfyes|vvhan|uouin)\/|cnchina\.txt|cloudflare_bestip\.txt/.test(u))
     return { q: -140, cls: "carrier" };
   if (/\/(tiancheng2?|s5gy|gslege)\//.test(u)) return { q: -120, cls: "region" };
@@ -1904,13 +2023,35 @@ function sourceQuality(url) {
 // Stale KV pool items predate srcQ tagging: infer the obvious
 // classes from item features so weighting applies before the
 // next refresh rewrites the pool with explicit tags.
+// Per-source quotas (2026-12-28 quality combo, Lain: beat
+// CFBox 47% validity): one stale mega-source must not dilute
+// the pool. Carrier-measured sources keep the largest share;
+// addressescsv (static, ~34% of full pool, high dead ratio)
+// capped at 100, random-region halved to 50 each.
+function sourceQuota(url) {
+  const cls = sourceQuality(url).cls;
+  // Round 4: csv/fallback cut (dragged validity to 27.5%),
+  // quality classes widened, random-region stays 50/source.
+  return { csv: 220, random: 50, region: 400, multi: 600, fresh: 400,
+           carrier: 400, fallback: 80, ipdb: 50, other: 400 }[cls] ?? 400;
+}
+// Class caps when assembling from the KV pool (items carry
+// srcCls, per-source origin is lost after dedup).
+// Round 5: csv/fallback/random cut further to make room for
+// quality-IP multi-port expansion (below).
+const POOL_CLASS_CAPS = { csv: 220, random: 100, region: 1800, fresh: 1800,
+  multi: 900, carrier: 1800, fallback: 80, ipdb: 50, other: 600 };
+// Unverified nodes from these classes still ship (behind
+// verified): high-frequency/carrier/region sources are fresh
+// enough that dropping them starved the total (692, round 1).
+const KEEP_UNVERIFIED_CLS = new Set(["fresh", "carrier", "region"]);
 function itemSourceQuality(it) {
   if (Number.isFinite(it.srcQ)) return it.srcQ;
   if (Number.isFinite(it.latency) || Number.isFinite(it.speed)) return -160;
   if (/移动|电信|联通/.test(String(it.remark || ""))) return -140;
   return 0;
 }
-async function fetchSource(url, userAgent) {
+async function fetchSource(url, userAgent, timeoutMs = 4000) {
   // No cf cacheTtl: it served stale CSV snapshots with far fewer
   // JP/HK/SG rows. ONE attempt with a hard 4s timeout: the old
   // retry-once + no-timeout form let a single slow source stall
@@ -1921,7 +2062,7 @@ async function fetchSource(url, userAgent) {
   // is simply skipped this round.
   const resp = await fetch(url, {
     headers: { "user-agent": userAgent || ("CFPulse/" + CFPULSE_VERSION) },
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!resp.ok) throw new Error("HTTP " + resp.status);
   const items = parseSourceText(await cappedText(resp, 2 * 1024 * 1024));
@@ -1982,6 +2123,9 @@ function parseSourceText(text) {
       // HK/JP/SG, some with expired certs) ranked first on latency
       // alone and made video crawl. Drop them outright.
       if (!(parseFloat(c[8]) > 0)) continue;
+      // Round 4: csv metrics disagree with mainland paths
+      // (482 sub-100ms rows, 3 real); keep only <120ms segment.
+      if (!(parseFloat(c[7]) < 120)) continue;
       const csvAddr = c[0].trim().replace(/^\[|\]$/g, "");
       if (!/^[A-Za-z0-9._:-]+$/.test(csvAddr)) continue;
       out.push({ ip: csvAddr, port,
@@ -1990,6 +2134,9 @@ function parseSourceText(text) {
           " 延迟" + c[7] + "ms " + c[8] + "MB/s",
         colo: c[4], latency: parseFloat(c[7]), speed: parseFloat(c[8]) });
     }
+    const near = { HKG: 0, NRT: 1, KIX: 1, SIN: 2, TPE: 3, ICN: 4 };
+    out.sort((a, b) => ((near[a.colo] ?? 5) - (near[b.colo] ?? 5)) ||
+      (a.latency - b.latency) || (b.speed - a.speed));
     return out;
   }
   // Generator APIs return a base64 subscription: decode, then fall
@@ -2059,7 +2206,7 @@ async function getAggregatedPreferred(cfg, ctx, forceRefresh, nonBlocking, opts)
   // Fast path only for a full pool: a thin in-memory pool falls
   // through so KV / last-good can rescue it (collectNodes tops
   // up with coldFallbackItems either way).
-  if (!forceRefresh && memFresh && sourceCache.items.length >= cfg.cfipCount) {
+  if (!forceRefresh && memFresh && sourceCache.items.length >= (cfg.cfipCount == null ? Infinity : cfg.cfipCount)) {
     return sourceCache;
   }
   if (isolated && memFresh) return sourceCache; // exact-key read-only hit
@@ -2104,7 +2251,7 @@ async function getAggregatedPreferred(cfg, ctx, forceRefresh, nonBlocking, opts)
         last.items.length > (staleKv ? staleKv.items.length : 0))
       lastGoodKv = last;
     if (!forceRefresh && !lastGoodKv && staleKv && staleKv.items.length &&
-        Date.now() - staleKv.timestamp < 30 * 60 * 1000) {
+        Date.now() - staleKv.timestamp < 50 * 60 * 1000) {
       if (!isolated)
         sourceCache = { timestamp: staleKv.timestamp, key, items: staleKv.items,
                         stats: staleKv.stats || [], lastAttempt: staleKv.lastAttempt || 0 };
@@ -2200,12 +2347,12 @@ async function refreshAggregatedInner(cfg, key, urls, kvCacheKey, staleKv, isola
   const results = [];
   for (let i = 0; i < uniqUrls.length; i += 9) {
     // Public generators gate on UA: an unknown UA gets a single
-    // "old version unsupported" placeholder node, an edgetunnel UA
+    // "old version unsupported" placeholder node, an 参考实现 UA
     // gets the real preferred list (verified live 2026-12-23).
     // Batches of 9 (was 4): 27 sources in 3 rounds instead of 7,
     // so worst-case update time is ~3x the 4s source timeout.
     const ua = cfg.preferredMode === "generator"
-      ? "edgetunnel CFPulse/" + CFPULSE_VERSION : undefined;
+      ? "CFPulse/" + CFPULSE_VERSION : undefined;
     results.push(...await Promise.allSettled(uniqUrls.slice(i, i + 9).map((u) => fetchSource(u, ua))));
   }
   const byKey = new Map(); const items = []; const stats = [];
@@ -2268,7 +2415,7 @@ async function refreshAggregatedInner(cfg, key, urls, kvCacheKey, staleKv, isola
   // Fallback source: only when aggregation cannot fill the
   // pool (all/most sources down or thin). A healthy round
   // never spends the subrequest on cfipUrl.
-  if (fallbackUrl && items.length < cfg.cfipCount) {
+  if (fallbackUrl && items.length < (cfg.cfipCount == null ? Infinity : cfg.cfipCount)) {
     const r = await Promise.allSettled([fetchSource(fallbackUrl)]);
     mergeResult(r[0], fallbackUrl, true);
   }
@@ -2306,7 +2453,15 @@ async function refreshAggregatedInner(cfg, key, urls, kvCacheKey, staleKv, isola
     if (!isolated) sourceCache = fresh;
     if (!isolated && cfg._kv && kvCacheKey) {
       try {
-        await writePoolKv(cfg, kvCacheKey, items, stats, now, now); // 24h: survive a day of source outages
+        // No-change no-write: same address set as the KV pool
+        // and that record is <6h old -> skip the put (TTL renew
+        // at 6h). Cron rounds mostly re-list the same pool.
+        const sig = (arr) => arr.map((it) => it.ip + ":" + it.port).sort().join(",");
+        const unchanged = prevFromKv && prevItems &&
+          prevItems.length === items.length &&
+          now - prevTs < 6 * 3600 * 1000 && sig(prevItems) === sig(items);
+        if (!unchanged)
+          await writePoolKv(cfg, kvCacheKey, items, stats, now, now); // 24h: survive a day of source outages
       } catch (e) { /* cache is best-effort */ }
     }
   } else {
@@ -2482,7 +2637,7 @@ function rankPreferred(items, limit, rm = true) {
   }
   if (!rm) {
     // rm off: pure latency/port ranking, no region quota or ordering.
-    const cap0 = Number.isFinite(limit) && limit > 0 ? limit : 999;
+    const cap0 = Number.isFinite(limit) && limit > 0 ? limit : byIp.size; // unlimited = whole pool
     return [...byIp.values()].sort((a, b) => score(a) - score(b)).slice(0, cap0);
   }
   const buckets = new Map(REGION_ORDER.map((r) => [r, []]));
@@ -2508,7 +2663,7 @@ function rankPreferred(items, limit, rm = true) {
        itemSourceQuality(it) <= -100) ? 2 : 3;
   for (const list of buckets.values())
     list.sort((a, b) => relayClass(a) - relayClass(b) || score(a) - score(b));
-  const cap = Number.isFinite(limit) && limit > 0 ? limit : 999;
+  const cap = Number.isFinite(limit) && limit > 0 ? limit : byIp.size; // unlimited = whole pool, quotas scale to pool size
   const quota = {};
   for (const r of REGION_ORDER) {
     quota[r] = REGION_QUOTA_SHARE[r] ? Math.ceil(cap * REGION_QUOTA_SHARE[r]) : 0;
@@ -2628,8 +2783,8 @@ const POOL_VERDICTS_KEY = "pool-verdicts";
 const POOL_SNI_KEY = "pool-sni";
 const VERDICT_OK_MS = 3 * 86400 * 1000;   // re-probe proven relays after 3d
 const VERDICT_BAD_MS = 7 * 86400 * 1000;  // a fixed relay can re-enter after 7d
-const POOL_PROBE_BATCH = 90;
-const POOL_PROBE_CONCURRENCY = 15;
+const POOL_PROBE_BATCH = 480;
+const POOL_PROBE_CONCURRENCY = 40;
 let poolSniPersisted = "";
 
 function poolKvKey(key) {
@@ -2649,7 +2804,8 @@ function verdictFresh(entry, now) {
   if (!Array.isArray(entry)) return false;
   const age = now - (entry[1] || 0);
   return entry[0] === "bad" ? age < VERDICT_BAD_MS
-    : entry[0] === "ok" ? age < VERDICT_OK_MS : false;
+    : entry[0] === "ok" ? age < VERDICT_OK_MS
+    : entry[0] === "unknown" ? age < 3 * 3600 * 1000 : false;
 }
 // Bad verdicts apply IP-wide (a fake relay is fake on every
 // port); ok verdicts are exact ip:port.
@@ -2791,7 +2947,7 @@ function parseServerFlight(buf) {
   }
   return null;
 }
-async function probeRelayCert(it, sni, timeoutMs = 3000) {
+async function probeRelayCert(it, sni, timeoutMs = 2000) {
   let socket = null;
   try {
     socket = connect({ hostname: it.ip, port: it.port });
@@ -2839,8 +2995,11 @@ async function writePoolKv(cfg, kvCacheKey, items, stats, timestamp, lastAttempt
     }).slice(0, 4000),
     stats, lastAttempt,
   });
+  // Single put only: the duplicate subcache:last write doubled
+  // cron KV writes and helped exhaust the free daily write quota
+  // (1000/day, 2026-12-30 panel save 1101). Readers fall back to
+  // the keyed pool; subcache:last is legacy read-only now.
   await cfg._kv.put(kvCacheKey, payload, { expirationTtl: 86400 });
-  await cfg._kv.put("subcache:last", payload, { expirationTtl: 86400 });
 }
 
 // Cron pool cleaning: probe the highest-ranked unverified
@@ -2861,7 +3020,7 @@ async function cleanPreferredPool(cfg) {
   if (!sni) return { probed: 0, ok: 0, bad: 0, unknown: 0, pruned: 0, skipped: "no-sni" };
   const verdicts = await loadPoolVerdicts(cfg);
   const now = Date.now();
-  const ranked = rankPreferred(pool, 999, cfg.rm);
+  const ranked = rankPreferred(pool, pool.length, cfg.rm);
   const candidates = ranked.filter((it) =>
     !isDeniedPreferred(it) && !isOfficialCfIp(it.ip) &&
     (it.version === "v4" || it.version === "domain") &&
@@ -2870,12 +3029,21 @@ async function cleanPreferredPool(cfg) {
   const counts = { probed: 0, ok: 0, bad: 0, unknown: 0, pruned: 0 };
   for (let i = 0; i < candidates.length; i += POOL_PROBE_CONCURRENCY) {
     const batch = candidates.slice(i, i + POOL_PROBE_CONCURRENCY);
-    const results = await Promise.all(batch.map((it) => probeRelayCert(it, sni)));
-    results.forEach((verdict, j) => {
+    const results = await Promise.all(batch.map(async (it) => {
+      const t0 = Date.now();
+      const verdict = await probeRelayCert(it, sni);
+      return [verdict, Date.now() - t0];
+    }));
+    results.forEach(([verdict, ms], j) => {
       counts.probed++;
       counts[verdict]++;
-      if (verdict !== "unknown")
-        verdicts[batch[j].ip + ":" + batch[j].port] = [verdict, Date.now()];
+      // Store unknown too (3h freshness): otherwise the same
+      // unresponsive relays are re-probed every cron round and
+      // rotation never reaches the rest of the pool. ms = probe
+      // latency, used to front low-latency verified nodes.
+      const vk = batch[j].ip + ":" + batch[j].port;
+      if (!verdicts[vk] || verdicts[vk][0] !== verdict) counts.changed = (counts.changed || 0) + 1;
+      verdicts[vk] = [verdict, Date.now(), ms];
     });
   }
   // Prune + annotate the live pool, then persist both stores.
@@ -2883,18 +3051,25 @@ async function cleanPreferredPool(cfg) {
   const before = sourceCache.items.length;
   sourceCache.items = sourceCache.items.filter((it) =>
     !isDeniedPreferred(it) && !badIps.has(it.ip));
-  for (const it of sourceCache.items)
-    if (verdictFresh(verdicts[it.ip + ":" + it.port], Date.now()) &&
-        verdicts[it.ip + ":" + it.port][0] === "ok") it.verified = 1;
+  for (const it of sourceCache.items) {
+    const v = verdicts[it.ip + ":" + it.port];
+    if (verdictFresh(v, Date.now()) && v[0] === "ok") {
+      it.verified = 1;
+      if (Number.isFinite(v[2])) it.probeMs = v[2];
+    }
+  }
   counts.pruned = before - sourceCache.items.length;
-  if (cfg._kv) {
+  if (cfg._kv && (counts.changed > 0 || counts.pruned > 0)) {
     try {
       const entries = Object.entries(verdicts)
         .sort((a, b) => (b[1][1] || 0) - (a[1][1] || 0)).slice(0, 4000);
       await cfg._kv.put(POOL_VERDICTS_KEY, JSON.stringify({
         v: 1, updated: Date.now(), map: Object.fromEntries(entries),
       }), { expirationTtl: 8 * 86400 });
-      if (sourceCache.key)
+      // Pool KV rewrite only when actually pruned: a cold
+      // isolate serves the fresh KV pool directly, so bad
+      // relays must be out of that record too.
+      if (sourceCache.key && counts.pruned > 0)
         await writePoolKv(cfg, poolKvKey(sourceCache.key), sourceCache.items,
           sourceCache.stats || [], sourceCache.timestamp, sourceCache.lastAttempt || Date.now());
     } catch (e) { /* cleaning persistence is best-effort */ }
@@ -2938,12 +3113,13 @@ const ALIAS_PRIMARY_COLO = { CN:"PVG", HK:"HKG", TW:"TPE", JP:"NRT",
   ID:"CGK", IN:"BOM", AU:"SYD", US:"LAX", CA:"YYZ", GB:"LHR",
   DE:"FRA", NL:"AMS", FR:"CDG", FI:"HEL", SE:"ARN", EU:"FRA",
   OTHER:"OTH" };
+let aliasSeq = {};
 function unifiedNodeName(it, cfg) {
   const remark = String((it && it.remark) || "");
   const kind = (it && it._official) || /官方随机/.test(remark)
-    ? "官方优选"
+    ? "地区官方"
     : (it && (it._custom || it._fallback)) || /^优选域名/.test(remark)
-      ? "其他优选" : "随机优选";
+      ? "地区其他" : "地区随机";
   let colo = String((it && it.colo) || "").toUpperCase();
   if (!ALIAS_COLO_REGION[colo]) {
     colo = "";
@@ -2974,10 +3150,19 @@ function unifiedNodeName(it, cfg) {
   const addr = String((it && it.ip) || "");
   const host = addr.includes(":") && !addr.startsWith("[")
     ? "[" + addr + "]" : addr;
-  return kind + "|" + ALIAS_REGION_CN[region] + "|" + colo +
-    "|" + host + ":" + ((it && it.port) || 443);
+  const isDomain = /[a-zA-Z]/.test(addr) && !addr.includes(":");
+  if (isDomain) {
+    aliasSeq["domain"] = (aliasSeq["domain"] || 0) + 1;
+    return "域名优选_" + host + ":" + ((it && it.port) || 443) +
+      "_" + String(aliasSeq["domain"]).padStart(2, "0");
+  }
+  const seqKey = kind + region + colo;
+  aliasSeq[seqKey] = (aliasSeq[seqKey] || 0) + 1;
+  const seq = String(aliasSeq[seqKey]).padStart(2, "0");
+  return kind + "_" + ALIAS_REGION_CN[region] + region + "_" + colo +
+    "_" + host + ":" + ((it && it.port) || 443) + "_" + seq;
 }
-const MAX_TOTAL_NODES = 999; // hard total ceiling (Lain 2026-12-24): cfipCount default 999, env/panel/MAX all clamp at 999 so a stored KV cfipCount >999 still yields a 999-node sub.
+const MAX_TOTAL_NODES = Infinity; // empty/0 cfipCount = unlimited full pool; positive = cap.
 // v15 assembly: stratified interleave instead of tier blocks.
 // Buckets by node class, SMOOTH weighted round-robin (nginx
 // stride): official443 weight 6, verified/metric relay443 2,
@@ -3101,7 +3286,7 @@ async function collectNodes(cfg, ctx, nonBlocking, opts) {
   // Fragment by node class (Lain 2026-12-25): official nodes
   // (official-range IP or preferred domain, port 443, not
   // custom) go whole on the phone too -- official edge whole
-  // ClientHello passes (cfnew/CFBox form) and skipping the
+  // ClientHello passes (参考实现 form) and skipping the
   // tlshello pieces saves ~152ms per connection. Relays keep
   // fragment (whole first segment gets held on the phone
   // path). Native/backup-SNI/custom are conservative: not
@@ -3119,18 +3304,19 @@ async function collectNodes(cfg, ctx, nonBlocking, opts) {
     }
   };
   // Four switches: native / preferred-domain / preferred-IP / custom.
-  if (cfg.includeNative || !cfg.yxby) pushAddr(nodeDomain(cfg), 443, cfg.nodeNamePrefix + "-" + nodeDomain(cfg));
+  if (cfg.includeNative) pushAddr(nodeDomain(cfg), 443, cfg.nodeNamePrefix + "-" + nodeDomain(cfg));
   // Effective total cap: with preferred on, cfipCount is the
   // TOTAL budget (native/custom/backup counted, v15
   // semantics) -- the 999 ceiling must not inflate the
   // default 999 subscription to 1000+. Preferred off/custom-only
   // keeps the hard ceiling.
-  const totalCap = (cfg.yxby && cfg.preferredMode !== "off" &&
-      (cfg.includePreferredIp || cfg.includePreferredDomain) && cfg.cfipCount > 0)
-    ? Math.min(MAX_TOTAL_NODES, cfg.cfipCount) : MAX_TOTAL_NODES;
+  const totalCap = cfg.cfipCount > 0 ? cfg.cfipCount
+    : (cfg.yxby && cfg.preferredMode !== "off" &&
+      (cfg.includePreferredIp || cfg.includePreferredDomain) )
+    ? Infinity : MAX_TOTAL_NODES;
   let customItems = [];
-  if (cfg.yxby && cfg.includeCustom) {
-    const customCap = (cfg.preferredMode !== "off" && cfg.cfipCount > 0 && (cfg.includePreferredIp || cfg.includePreferredDomain)) ? 50 : MAX_TOTAL_NODES;
+  if (cfg.includeCustom) { // custom has its own switch; yxby gates preferred only
+    const customCap = (cfg.preferredMode !== "off" && (cfg.includePreferredIp || cfg.includePreferredDomain)) ? 50 : MAX_TOTAL_NODES;
     const parsedCustom = filterPreferred(parseIpList(cfg.customIps, true), cfg);
     // Bare-domain port rule (Lain 2026-12-26): TLS is 443;
     // TLS-only (dkby) on -> 443 only; dkby off -> 443 + 80
@@ -3158,12 +3344,12 @@ async function collectNodes(cfg, ctx, nonBlocking, opts) {
   let fallbackCount = 0, coldFallbackCount = 0, quotaTopupCount = 0, poolCount = 0;
   let customPushed = false;
   if (cfg.yxby && (cfg.includePreferredIp || cfg.includePreferredDomain) &&
-      cfg.cfipCount > 0 && cfg.preferredMode !== "off") {
+      cfg.preferredMode !== "off") {
     // Remaining total-node budget (native already in nodes,
     // custom counted, each address expands to combos.length).
     const addrBudget = Math.max(0, Math.ceil(
       (totalCap - nodes.length) / combos.length) - customItems.length);
-    const target = Math.min(cfg.cfipCount, addrBudget);
+    const target = Math.min(cfg.cfipCount == null ? Infinity : cfg.cfipCount, addrBudget);
     let pushedPreferred = false;
     try {
       let items;
@@ -3173,11 +3359,11 @@ async function collectNodes(cfg, ctx, nonBlocking, opts) {
         const ports = String(cfg.filterPorts || "").split(/[,\s]+/)
           .map((x) => parseInt(x, 10)).filter((n) => CF_HTTPS_PORTS.has(n));
         items = cfg.includePreferredIp && cfg.ipVersion !== "v6"
-          ? randomOfficialIps(target, ports.length ? ports[0] : 443) : [];
+          ? randomOfficialIps(Number.isFinite(target) ? target : 999, ports.length ? ports[0] : 443) : []; // random has no pool; blank generates 999
       } else {
         const agg = await getAggregatedPreferred(cfg, ctx, false, nonBlocking, opts);
         poolCount = agg.items.length;
-        // cfnew/CFBox preferred sources include third-party relay
+        // 参考实现 preferred sources include third-party relay
         // IPs (e.g. a relay IP#HK) that SNI-forward to the CF
         // edge; they work there, so they must not be filtered out
         // here. Verified 2026-12-23: TLS to a relay IP with our
@@ -3230,10 +3416,14 @@ async function collectNodes(cfg, ctx, nonBlocking, opts) {
       // official IPs, zero subrequests, same 800 cap. A warm
       // full pool is untouched (no random churn in steady state).
       if (items.length < target) {
+        // Unlimited: serve the whole pool; only a truly empty pool
+        // gets the standard 999 cold fill, never an infinite one.
+        const need = Number.isFinite(target) ? target - items.length
+          : (items.length ? 0 : 999);
         const have = new Set(items.map((it) => it.ip + ":" + it.port));
         for (const it of customItems) have.add(it.ip + ":" + it.port);
         have.add(nodeDomain(cfg) + ":443");
-        const fb = coldFallbackItems(cfg, have, target - items.length);
+        const fb = need > 0 ? coldFallbackItems(cfg, have, need) : [];
         fallbackCount = fb.length;
         // Distinguish true cold (thin/empty pool) from the 999
         // quota top-up (Lain 2026-12-27): a warm pool larger than
@@ -3285,7 +3475,7 @@ async function collectNodes(cfg, ctx, nonBlocking, opts) {
   // or the preferred pool is cold/empty and no custom nodes
   // exist, fall back to the native node so a client update
   // always lands at least one usable node.
-  if (!nodes.length) pushAddr(nodeDomain(cfg), 443, cfg.nodeNamePrefix + "-" + nodeDomain(cfg));
+  if (!nodes.length && cfg.includeNative) pushAddr(nodeDomain(cfg), 443, cfg.nodeNamePrefix + "-" + nodeDomain(cfg)); // respect native switch even in fallback
   const seen = new Set();
   let deduped = nodes.filter((n) => {
     const k = n.protocol + "|" + n.transport + "|" + n.address + ":" + n.port;
@@ -3370,15 +3560,23 @@ function clashFragmentLines(cfg, node) {
 // random official IPs, then the native node -- never empty.
 // Explicit ?client= formats keep the legacy builder and do
 // not affect this default path.
-async function buildCfboxSubscription(cfg, ctx) {
-  const c = { ...cfg,
-    echEnabled: true, echMode: "dynamic",
+function cfboxForcedCfg(cfg) {
+  return { ...cfg, echEnabled: true, echMode: "dynamic",
     echDomain: "cloudflare-ech.com",
     echClientDoh: "https://223.5.5.5/dns-query",
     fp: "chrome", alpn: "", tlsFragmentEnabled: false,
     wsEarlyData: true, wsPath: "/",
+    // Node set also CFBox-form (2026-12-29 client alignment):
+    // vless+ws+TLS only, no trojan/xhttp/non-TLS/backup-SNI
+    // clones mixed into explicit-format subscriptions.
+    enableVless: true, enableTrojan: false, enableXhttp: false,
+    dkby: true, includeBackupDomain: false,
     randomPathEnabled: false, chainEnabled: false };
-  const cap = Math.max(1, Math.min(MAX_TOTAL_NODES, cfg.cfipCount || 999));
+}
+async function buildCfboxSubscription(cfg, ctx) {
+  aliasSeq = {};
+  const c = cfboxForcedCfg(cfg);
+  const cap = cfg.cfipCount > 0 ? cfg.cfipCount : Infinity; // empty/0 = unlimited full pool
   const urls = [];
   if (cfg.preferredMode === "generator") urls.push(generatorApiUrl(cfg));
   else if (cfg.preferredMode === "aggregate") {
@@ -3393,28 +3591,162 @@ async function buildCfboxSubscription(cfg, ctx) {
   // fetches at 36 (free-plan 50). All parallel, each source
   // keeps its 4s hard timeout, so worst case is ~4s + fallback.
   const uniqUrls = [...new Set(urls)].slice(0, 36);
+  // Browser-like UA for live source fetch: several 优选源站
+  // sources WAF-block non-browser UAs, which on a fresh
+  // instance (no KV pool yet) starved the first subscription
+  // down to the cold-fill floor (999, 2026-12-28).
   const ua = cfg.preferredMode === "generator"
-    ? "edgetunnel CFPulse/" + CFPULSE_VERSION : undefined;
-  const results = await Promise.allSettled(
-    uniqUrls.map((u) => fetchSource(u, ua)));
+    ? "CFPulse/" + CFPULSE_VERSION
+    : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
   const seen = new Set(); const items = []; let sourcesOk = 0;
-  const merge = (list) => {
+  const merge = (list, quota) => {
+    let added = 0;
     for (const it of list || []) {
+      if (quota != null && added >= quota) break;
       if (!it || !CF_HTTPS_PORTS.has(Number(it.port))) continue;
       if (isDeniedPreferred(it)) continue;
       const k = it.ip + ":" + it.port;
       if (seen.has(k)) continue;
-      seen.add(k); items.push(it);
+      seen.add(k); items.push(it); added++;
     }
   };
-  for (const r of results) {
-    if (r.status === "fulfilled") { sourcesOk++; merge(r.value); }
+  // Quality combo (2026-12-28): serve from the cron-probed KV
+  // pool first -- fast (<3s update budget) and validity-first.
+  // Verified (cert SAN probed ok) nodes front; once >=300 are
+  // verified, unverified relays are dropped entirely
+  // (宁缺毋滥). Pool stale/missing -> live fetch with quotas
+  // and a tightened 2.5s per-source timeout.
+  let poolItems = null;
+  if (!cfg.yxby) { /* 优选控制 off: native/custom only, per panel note */ }
+  else if (cfg.preferredMode === "aggregate" && cfg._kv) {
+    try {
+      const kvPool = await raceTimeout(
+        cfg._kv.get("subcache:last", "json"), 800);
+      if (kvPool && kvPool !== TIMEOUT && Array.isArray(kvPool.items) &&
+          kvPool.items.length >= 200 &&
+          Date.now() - (kvPool.timestamp || 0) < 2 * 3600 * 1000)
+        poolItems = kvPool.items;
+    } catch (e) { /* fall through to live fetch */ }
   }
-  // Explicit fallback source when aggregation cannot fill.
-  if (items.length < cap && cfg.preferredMode === "aggregate" && cfg.cfipUrl &&
-      !uniqUrls.includes(cfg.cfipUrl)) {
-    const r = await Promise.allSettled([fetchSource(cfg.cfipUrl)]);
-    if (r[0].status === "fulfilled") merge(r[0].value);
+  if (poolItems) {
+    sourcesOk = uniqUrls.length;
+    const latOf = (it) => Number.isFinite(it.probeMs) ? it.probeMs
+      : Number.isFinite(it.latency) ? it.latency + 10000 : 99999;
+    // Near-region first (HK/JP/SG/TW): client <100ms nodes
+    // overwhelmingly land there (Lain three-super target).
+    const regionRank = (it) => {
+      const r = preferredRegion(it);
+      return { HK: 0, JP: 1, SG: 2, TW: 3, KR: 4 }[r] ?? 5;
+    };
+    // Round 4 front order: near-region region/carrier sources
+    // first, fresh next, csv low-metric segment after -- the
+    // domestic-measured lists hold the real <100ms nodes.
+    const classRank = (it) => ({ region: 0, carrier: 0, fresh: 1,
+      csv: 2, multi: 3, other: 4, random: 5, ipdb: 6,
+      fallback: 7 }[it.srcCls || "other"] ?? 4);
+    const sorted = poolItems.slice().sort((a, b) =>
+      (regionRank(a) - regionRank(b)) ||
+      (classRank(a) - classRank(b)) ||
+      (latOf(a) - latOf(b)) ||
+      ((Number(b.speed) || 0) - (Number(a.speed) || 0)) ||
+      ((b.verified ? 1 : 0) - (a.verified ? 1 : 0)) ||
+      (itemSourceQuality(a) - itemSourceQuality(b)));
+    const classUsed = {};
+    for (const it of sorted) {
+      // Round 3: no verified-only cut. Worker-egress probing
+      // disagrees with mainland paths; cutting unverified
+      // starved total (894) and dropped good domestic nodes.
+      // Verified only boosts sort order now.
+      const cls = it.srcCls || "other";
+      // Stale pool csv rows predate the <120ms parse filter.
+      if (cls === "csv" && Number.isFinite(it.latency) && it.latency >= 120) continue;
+      classUsed[cls] = (classUsed[cls] || 0) + 1;
+      if (classUsed[cls] > (POOL_CLASS_CAPS[cls] ?? 300)) continue;
+      merge([it]);
+    }
+  } else if (cfg.yxby) {
+    const results = await Promise.allSettled(
+      uniqUrls.map((u) => fetchSource(u, ua, 2500)));
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") {
+        sourcesOk++; merge(r.value, sourceQuota(uniqUrls[i]));
+      }
+    });
+    // Fallback source only when aggregation is thin (full-cap
+    // mode previously fetched it always, diluting quality).
+    if (items.length < Math.min(cap, 300) &&
+        cfg.preferredMode === "aggregate" && cfg.cfipUrl &&
+        !uniqUrls.includes(cfg.cfipUrl)) {
+      const r = await Promise.allSettled([fetchSource(cfg.cfipUrl, ua, 2500)]);
+      if (r[0].status === "fulfilled") merge(r[0].value, sourceQuota(cfg.cfipUrl));
+    }
+    // Cold start (fresh deploy, Cron not run yet): build the
+    // KV pool in the background so the next update serves the
+    // probed pool; this response already assembles live below.
+    if (ctx && ctx.waitUntil && cfg._kv &&
+        cfg.preferredMode === "aggregate") {
+      try {
+        ctx.waitUntil(getAggregatedPreferred(cfg, ctx, true)
+          .catch(() => null));
+      } catch (e) { /* background only */ }
+    }
+    // Live items arrive in source order; sort quality-first
+    // (near-region, class, latency) like the pool path so
+    // expansion + tail trim keep the best segment.
+    const regionRankLive = (it) => {
+      const r = preferredRegion(it);
+      return { HK: 0, JP: 1, SG: 2, TW: 3, KR: 4 }[r] ?? 5;
+    };
+    const classRankLive = (it) => ({ region: 0, carrier: 0,
+      fresh: 1, csv: 2, multi: 3, other: 4, random: 5,
+      ipdb: 6, fallback: 7 }[it.srcCls || "other"] ?? 4);
+    items.sort((a, b) =>
+      (regionRankLive(a) - regionRankLive(b)) ||
+      (classRankLive(a) - classRankLive(b)) ||
+      ((Number.isFinite(a.latency) ? a.latency : 99999) -
+       (Number.isFinite(b.latency) ? b.latency : 99999)) ||
+      (itemSourceQuality(a) - itemSourceQuality(b)));
+  }
+  // Round 5 quality-IP multi-port expansion: marginal nodes
+  // pass ~25%, so adding volume cannot reach CFBox 48%.
+  // A proven quality IP (region/carrier/fresh source) on a
+  // second TLS port inherits that IP's pass probability, so
+  // total and valid count scale together. 443 always
+  // included; near-region quality IPs get a third port
+  // (2053) so <100ms count scales too. csv/fallback/
+  // official/random do not expand. Clones sit right after
+  // their original; dedup key ip:port already supports it.
+  // Panel switches/filters govern the default subscription too
+  // (2026-12-30 audit): preferred IP/domain, IP version, ports,
+  // carrier, region. Previously only expansion/fill checked them.
+  {
+    const kept = filterByRegion(filterPreferred(items, cfg), cfg)
+      .filter((it) => it.version === "domain"
+        ? cfg.includePreferredDomain : cfg.includePreferredIp);
+    items.length = 0; items.push(...kept);
+  }
+  if (cfg.preferredMode === "aggregate" && cfg.includePreferredIp) {
+    const EXPAND_CLS = new Set(["region", "carrier", "fresh"]);
+    const expanded = [];
+    for (const it of items) {
+      expanded.push(it);
+      if (!EXPAND_CLS.has(it.srcCls || "")) continue;
+      if (!/^\d+\.\d+\.\d+\.\d+$/.test(String(it.ip || ""))) continue;
+      if (isDeniedPreferred(it)) continue;
+      // All quality IPs expand to 3 ports; a filled cap
+      // then trims far/low tail, so the shipped set is
+      // mostly quality segment (near-region first in order).
+      const want = [443, 8443, 2053];
+      for (const p of want) {
+        if (p === Number(it.port)) continue;
+        const k = it.ip + ":" + p;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        expanded.push({ ...it, port: p, verified: false,
+          probeMs: undefined, _expanded: 1 });
+      }
+    }
+    items.length = 0; items.push(...expanded);
   }
   const custom = cfg.includeCustom
     ? parseIpList(cfg.customIps, true)
@@ -3427,11 +3759,34 @@ async function buildCfboxSubscription(cfg, ctx) {
     if (seenAddr.has(k)) return;
     seenAddr.add(k); ordered.push(it);
   };
-  pushItem({ ip: nodeDomain(c), port: 443, remark: "native", version: "domain" });
+  if (cfg.includeNative) pushItem({ ip: nodeDomain(c), port: 443, remark: "native", version: "domain" });
   for (const it of custom) pushItem(it);
+  // Preferred domains first: tail-trimming at cap otherwise buries
+  // them behind the IP pool (switch on but never shipped).
+  for (const it of items) if (it.version === "domain") pushItem(it);
   for (const it of items) pushItem(it);
-  if (ordered.length < cap) {
-    for (const it of coldFallbackItems(c, seenAddr, cap - ordered.length))
+  // Round 5 total ceiling: expansion can overshoot; pool
+  // order is quality-first, so trimming the tail cuts far /
+  // low classes, not the expanded quality segment.
+  if (ordered.length > cap)
+    ordered.length = cap;
+  // Round 4 total guard: quality cuts must not drop total
+  // under CFBox; official anycast fill (honest 官方随机
+  // names, no faked region) tops up to 1850. Expansion
+  // normally covers this, so official fill shrinks to ~0.
+  // Cold start included: a fresh instance whose live fetch
+  // came back thin/empty fills to the same 1850 target --
+  // the old 999 cold floor made first updates ship 999
+  // (2026-12-28 fresh deploy), far under the warm total.
+  const FILL_TARGET = 1850;
+  const fillOk = cfg.yxby && cfg.preferredMode === "aggregate" &&
+    cfg.includePreferredIp && cfg.ipVersion !== "v6" &&
+    (!cfg.rm || cfg.region === "direct" || cfg.region === "auto");
+  const fillNeed = cfg.cfipCount == null
+    ? (fillOk ? Math.max(0, FILL_TARGET - ordered.length) : 0)
+    : (fillOk ? cap - ordered.length : 0);
+  if (fillNeed > 0) {
+    for (const it of coldFallbackItems(c, seenAddr, fillNeed))
       pushItem(it);
   }
   const picked = ordered.slice(0, cap);
@@ -3492,6 +3847,7 @@ function clientFromUa(ua) {
 }
 
 async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
+  aliasSeq = {};
   const uaClient = clientFromUa(userAgent);
   // A base64 share-link client (v2rayNG etc.) must never receive
   // YAML/JSON because the copied link carries a stale ?client=
@@ -3500,6 +3856,8 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
   const paramClient = CLIENT_ALIASES[String(clientOverride || "").toLowerCase()];
   const client = (uaClient === "base64" ? uaClient : null) ||
     paramClient || uaClient || cfg.client;
+  if (["clash", "singbox", "surge", "qx", "loon"].includes(client))
+    cfg = cfboxForcedCfg(cfg);
   // Dynamic ECH (223 client DoH) needs no server-side config for
   // share links; only static mode / clash / surge use
   // the prefetched config. Skipping the fetch removes up to 3s of
@@ -3516,32 +3874,65 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
     raceTimeout(echFetch, 700),
   ]);
   if (client === "clash") {
-    const lines = ["proxies:"];
+    // CFBox-form complete profile (2026-12-29): header + DNS so
+    // Mihomo resolves ECH via 223/119 DoH itself; nodes udp:true,
+    // ws-opts CFBox exact form: path "/?ed=2048", no native
+    // max-early-data fields (2026-12-29 reverted: CFBox reference
+    // subscription carries only ?ed=2048 and works in Verge Rev;
+    // native fields added earlier that day did not fix Verge).
+    const lines = [
+      "mixed-port: 7890", "allow-lan: true", "mode: rule",
+      "log-level: info", "ipv6: true",
+      "external-controller: 127.0.0.1:9090",
+      "unified-delay: true", "tcp-concurrent: true",
+      "geodata-mode: true", "geo-auto-update: true",
+      "geo-update-interval: 24", "geox-url:",
+      '  geoip: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"',
+      '  geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"',
+      '  mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"',
+      '  asn: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb"',
+      "sniffer:", "  enable: true", "  force-dns-mapping: true",
+      "  parse-pure-ip: true", "  sniff:", "    HTTP:",
+      "      ports: [80, 8080-8880]", "      override-destination: true",
+      "    TLS:", "      ports: [443, 8443]",
+      "    QUIC:", "      ports: [443, 8443]",
+      "dns:", "  enable: true", "  listen: 0.0.0.0:1053",
+      "  ipv6: true", "  enhanced-mode: fake-ip",
+      "  fake-ip-range: 198.18.0.1/16", "  fake-ip-filter:",
+      '    - "*.lan"', '    - "+.local"',
+      '    - "+.market.xiaomi.com"', '    - "+.msftconnecttest.com"',
+      '    - "+.msftncsi.com"', '    - "localhost.ptlogin2.qq.com"',
+      '    - "+.srv.nintendo.net"', '    - "+.stun.playstation.net"',
+      '    - "+.xboxlive.com"', "  default-nameserver:",
+      "    - 223.5.5.5", "    - 119.29.29.29", "  nameserver:",
+      "    - https://223.5.5.5/dns-query",
+      "    - https://119.29.29.29/dns-query", "  fallback:",
+      "    - https://1.1.1.1/dns-query",
+      "    - https://8.8.8.8/dns-query", "  fallback-filter:",
+      "    geoip: true", "    geoip-code: CN", "    ipcidr:",
+      "      - 240.0.0.0/4", "", "proxies:"];
     for (const n of nodes) {
-      // CFPilot P0: mihomo rejects/ignores ECH combined with a uTLS
-      // client-fingerprint; emit exactly one -- ECH wins when active
-      // for this node, fingerprint only on plaintext-SNI nodes.
-      const echOn = echActive(cfg);
+      // ECH + client-fingerprint both emitted, CFBox form
+      // (pcap/subscription-confirmed 2026-12-29).
+      const echOn = cfg.echEnabled;
       lines.push("  - name: " + yamlStr(n.name),
         "    type: " + n.protocol,
         "    server: " + yamlStr(n.address),
         "    port: " + n.port);
       if (n.protocol === "trojan") lines.push("    password: " + yamlStr(cfg.trojanPassword || cfg.uuid));
       else lines.push("    uuid: " + yamlStr(cfg.uuid));
-      // udp:false is the honest advertisement (2026-12-25
-      // residual): Workers has no outbound UDP, only DNS/53 is
-      // answered via DoH. udp:true made Mihomo send QUIC/game
-      // UDP into a silent blackhole instead of falling back.
-      lines.push("    udp: false",
+      // udp:true per CFBox form (2026-12-29, Lain directed);
+      // Workers answers DNS/53 via DoH, other UDP falls back.
+      lines.push("    udp: true",
         "    network: " + (n.transport === "xhttp" ? "xhttp" : "ws"),
         "    tls: " + (CF_HTTPS_PORTS.has(n.port) ? "true" : "false"),
         ...(CF_HTTPS_PORTS.has(n.port) ? ["    servername: " + yamlStr(n.sni || nodeDomain(cfg)),
-        ...(cfg.fp && !echOn ? ["    client-fingerprint: " + cfg.fp] : []),
+        ...(cfg.fp ? ["    client-fingerprint: " + cfg.fp] : []),
         "    skip-cert-verify: false",
         n.transport === "xhttp" ? "    alpn: [h2]" : (cfg.alpn ? "    alpn: [" + cfg.alpn.split(",").join(", ") + "]" : "    # alpn omitted (empty)")] : []));
       if (echOn && CF_HTTPS_PORTS.has(n.port)) {
         lines.push("    ech-opts:", "      enable: true",
-          "      config: " + yamlStr(echCache.config));
+          "      query-server-name: " + yamlStr(cfg.echDomain));
       }
       if (CF_HTTPS_PORTS.has(n.port)) lines.push(...clashFragmentLines(cfg, n));
       if (n.transport === "xhttp") {
@@ -3557,16 +3948,112 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
             "        h-max-reusable-secs: " + yamlStr("1800-3000"),
             "        h-keep-alive-period: 0");
       } else {
-        lines.push("    ws-opts:", "      path: " + yamlStr(wsPathNoEd(cfg, n)),
-          ...(cfg.wsEarlyData ? ["      max-early-data: 2048",
-            "      early-data-header-name: Sec-WebSocket-Protocol"] : []),
+        lines.push("    ws-opts:",
+          "      path: " + yamlStr(wsSubPath(cfg, n)),
           "      headers:", "        Host: " + yamlStr(n.sni || nodeDomain(cfg)));
       }
     }
-    lines.push("proxy-groups:", "  - name: " + yamlStr("PROXY"),
-      "    type: select", "    proxies:");
-    for (const n of nodes) lines.push("      - " + yamlStr(n.name));
-    lines.push("rules:", "  - MATCH,PROXY", "");
+    // CFBox-form groups/rules/providers (2026-12-29): 14 select
+    // groups, Loyalsoldier rule-providers, 52 rules. Structure only;
+    // nodes/groups reference this instance's own node names.
+    const G = {
+      main: "🚀 节点选择", media: "🌍 国外媒体", bili: "📺 哔哩哔哩",
+      yt: "📹 油管视频", nf: "🎬 奈飞视频", tg: "📲 电报信息",
+      gg: "🌐 谷歌服务", ai: "🤖 OpenAI", ms: "Ⓜ️ 微软服务",
+      apple: "🍎 苹果服务", direct: "🎯 全球直连",
+      block: "🛑 全球拦截", purify: "🍃 应用净化", final: "🐟 漏网之鱼",
+    };
+    const names = nodes.map((n) => n.name);
+    const groupDefs = [
+      [G.main, [G.direct, ...names]],
+      [G.media, [G.main, G.direct, ...names]],
+      [G.bili, [G.direct, G.main, ...names]],
+      [G.yt, [G.main, G.direct, G.media, ...names]],
+      [G.nf, [G.main, G.direct, G.media, ...names]],
+      [G.tg, [G.main, G.direct, ...names]],
+      [G.gg, [G.main, G.direct, ...names]],
+      [G.ai, [G.main, G.direct, ...names]],
+      [G.ms, [G.direct, G.main, ...names]],
+      [G.apple, [G.direct, G.main, ...names]],
+      [G.direct, ["DIRECT"]],
+      [G.block, ["REJECT", "DIRECT"]],
+      [G.purify, ["REJECT", "DIRECT"]],
+      [G.final, [G.main, G.direct, ...names]],
+    ];
+    lines.push("proxy-groups:");
+    for (const [gname, members] of groupDefs) {
+      lines.push("  - name: " + yamlStr(gname), "    type: select", "    proxies:");
+      for (const m of members) lines.push("      - " + yamlStr(m));
+    }
+    const providers = [
+      ["reject", "domain"], ["icloud", "domain"], ["apple", "domain"],
+      ["google", "domain"], ["proxy", "domain"], ["direct", "domain"],
+      ["private", "domain"], ["gfw", "domain"], ["greatfire", "domain"],
+      ["tld-not-cn", "domain"], ["telegramcidr", "ipcidr"],
+      ["cncidr", "ipcidr"], ["lancidr", "ipcidr"],
+      ["applications", "classical"],
+    ];
+    lines.push("rule-providers:");
+    for (const [pname, behavior] of providers) {
+      lines.push("  " + pname + ":", "    type: http",
+        "    behavior: " + behavior,
+        "    url: " + yamlStr("https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/" + pname + ".txt"),
+        "    path: " + yamlStr("./rulesets/loyalsoldier/" + pname + ".txt"),
+        "    interval: 86400");
+    }
+    lines.push("rules:",
+      "  - DOMAIN-SUFFIX,acl4.ssr," + G.direct,
+      "  - DOMAIN-SUFFIX,local," + G.direct,
+      "  - DOMAIN,clash.razord.top," + G.direct,
+      "  - DOMAIN,yacd.haishan.me," + G.direct,
+      "  - DOMAIN,yacd.metacubex.one," + G.direct,
+      "  - DOMAIN,d.metacubex.one," + G.direct,
+      "  - DOMAIN-SUFFIX,googleapis.cn," + G.gg,
+      "  - DOMAIN-SUFFIX,gstatic.com," + G.gg,
+      "  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com," + G.gg,
+      "  - DOMAIN-SUFFIX,googlevideo.com," + G.yt,
+      "  - DOMAIN-SUFFIX,googleusercontent.com," + G.gg,
+      "  - DOMAIN-KEYWORD,youtube," + G.yt,
+      "  - DOMAIN-SUFFIX,youtube.com," + G.yt,
+      "  - DOMAIN-SUFFIX,youtu.be," + G.yt,
+      "  - DOMAIN-KEYWORD,netflix," + G.nf,
+      "  - DOMAIN-SUFFIX,nflxext.com," + G.nf,
+      "  - DOMAIN-SUFFIX,nflxso.net," + G.nf,
+      "  - DOMAIN-SUFFIX,nflxvideo.net," + G.nf,
+      "  - DOMAIN-SUFFIX,nflximg.com," + G.nf,
+      "  - DOMAIN-SUFFIX,nflximg.net," + G.nf,
+      "  - DOMAIN-SUFFIX,netflix.com," + G.nf,
+      "  - DOMAIN-SUFFIX,netflix.net," + G.nf,
+      "  - DOMAIN-SUFFIX,bilibili.com," + G.bili,
+      "  - DOMAIN-SUFFIX,bilivideo.com," + G.bili,
+      "  - DOMAIN-SUFFIX,hdslb.com," + G.bili,
+      "  - DOMAIN-KEYWORD,openai," + G.ai,
+      "  - DOMAIN-KEYWORD,chatgpt," + G.ai,
+      "  - DOMAIN-SUFFIX,openai.com," + G.ai,
+      "  - DOMAIN-SUFFIX,chatgpt.com," + G.ai,
+      "  - DOMAIN-SUFFIX,oaistatic.com," + G.ai,
+      "  - DOMAIN-SUFFIX,oaiusercontent.com," + G.ai,
+      "  - DOMAIN-SUFFIX,anthropic.com," + G.ai,
+      "  - DOMAIN-SUFFIX,claude.ai," + G.ai,
+      "  - DOMAIN-SUFFIX,perplexity.ai," + G.ai,
+      "  - DOMAIN-SUFFIX,gemini.google.com," + G.ai,
+      "  - RULE-SET,applications," + G.direct,
+      "  - RULE-SET,private," + G.direct,
+      "  - RULE-SET,reject," + G.block,
+      "  - RULE-SET,icloud," + G.apple,
+      "  - RULE-SET,apple," + G.apple,
+      "  - RULE-SET,google," + G.gg,
+      "  - RULE-SET,proxy," + G.main,
+      "  - RULE-SET,gfw," + G.main,
+      "  - RULE-SET,greatfire," + G.main,
+      "  - RULE-SET,tld-not-cn," + G.main,
+      "  - RULE-SET,direct," + G.direct,
+      "  - RULE-SET,lancidr," + G.direct + ",no-resolve",
+      "  - RULE-SET,cncidr," + G.direct + ",no-resolve",
+      "  - RULE-SET,telegramcidr," + G.tg + ",no-resolve",
+      "  - GEOIP,LAN," + G.direct + ",no-resolve",
+      "  - GEOIP,CN," + G.direct + ",no-resolve",
+      "  - MATCH," + G.final, "");
     return { body: lines.join("\n"), contentType: "text/yaml; charset=utf-8", nodeCount: nodes.length, fallbackCount: nodes.fallbackCount || 0, coldFallbackCount: nodes.coldFallbackCount || 0, quotaTopupCount: nodes.quotaTopupCount || 0 };
   }
   if (client === "singbox") {
@@ -3580,9 +4067,15 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
         server: n.address, server_port: n.port,
         tls: CF_HTTPS_PORTS.has(n.port)
           ? { enabled: true, server_name: n.sni || nodeDomain(cfg), insecure: false, ...(n.transport === "xhttp" ? { alpn: ["h2"] } : (cfg.alpn ? { alpn: cfg.alpn.split(",") } : {})),
-              ...(echActive(cfg) ? { ech: { enabled: true,
-                config: ["-----BEGIN ECH CONFIGS-----",
-                  echStaticConfig(cfg), "-----END ECH CONFIGS-----"] } } : {}),
+              // ECH always on (CFBox alignment): static config
+              // when prefetched; otherwise dynamic query
+              // (sing-box >=1.13 query_server_name) instead of
+              // fail-open plaintext SNI.
+              ...(cfg.echEnabled ? { ech: echActive(cfg)
+                ? { enabled: true,
+                    config: ["-----BEGIN ECH CONFIGS-----",
+                      echStaticConfig(cfg), "-----END ECH CONFIGS-----"] }
+                : { enabled: true, query_server_name: cfg.echDomain } } : {}),
               ...(cfg.fp ? { utls: { enabled: true, fingerprint: cfg.fp } } : {}),
               // fragment_fallback_delay: sing-box defaults to
               // 500ms when it cannot auto-detect the wait (e.g.
@@ -3659,30 +4152,30 @@ async function buildSubscription(cfg, clientOverride, userAgent, ctx) {
 }
 
 
-/* ---------------- home chain (VPN Gate residential) ---------------- */
-// Chain: client -> CF front node (this Worker, TLS 443) -> VPN Gate
-// volunteer home connection (OpenVPN over TCP) -> target. The exit
+/* ---------------- home chain (住宅出口源 residential) ---------------- */
+// Chain: client -> CF front node (this Worker, TLS 443) -> 住宅出口源
+// volunteer home connection (住宅协议 over TCP) -> target. The exit
 // is a residential address (JP/KR/...). Served ONLY as its own
 // Clash/Mihomo YAML subscription, never mixed into the ordinary
 // subscription, and fail-closed end to end: the selectable group
 // contains only the two home groups (no DIRECT, no CF front), so
 // if every home node is down traffic stops instead of leaking out
 // of the CF front or the local connection. Clean-room conversion
-// of the public VPN Gate list into Mihomo openvpn outbounds whose
+// of the public 住宅出口源 list into Mihomo openvpn outbounds whose
 // dialer-proxy points at the CF front url-test group.
 const HOME_CHAIN_SOURCE_URL = "https://www.vpngate.net/api/iphone/";
 const HOME_CHAIN_CACHE_MS = 30 * 60 * 1000; // isolate cache 30 min
-const HOME_CHAIN_MAX = 60;                  // home nodes cap
-const HOME_FRONT_MAX = 20;                  // CF front nodes cap
-const HOME_FRONT_GROUP = "⚡CF前置";
-const HOME_AUTO_GROUP = "🏠家宽自动";
-const HOME_SELECT_GROUP = "🏠家宽节点";
-const HOME_MAIN_GROUP = "🚀节点选择";
+const HOME_CHAIN_MAX = 300;                 // cfnew 全量（几十个）；300 仅防异常膨胀
+const HOME_FRONT_MAX = 21;                  // CF front nodes cap
+const HOME_FRONT_GROUP = "⚡ CF前置";
+const HOME_AUTO_GROUP = "🏠 家宽自动";
+const HOME_SELECT_GROUP = "🏠 家宽节点";
+const HOME_MAIN_GROUP = "🚀 节点选择";
 let homeChainCache = { expiresAt: 0, nodes: null, certs: null };
 let homeInFlight = null, homeFailUntil = 0;
 
 // Quote-aware single-line CSV split (Message/Operator may carry
-// commas); the OpenVPN config is always the LAST field.
+// commas); the 住宅协议 config is always the LAST field.
 function parseCsvLine(line) {
   const out = [];
   let cur = "", quoted = false;
@@ -3701,7 +4194,7 @@ function parseCsvLine(line) {
   return out;
 }
 
-// Decode only the front of a base64 OpenVPN config: the plain
+// Decode only the front of a base64 住宅协议 config: the plain
 // directives (remote/proto/cipher/auth) sit at the top, before the
 // inline <ca>/<cert>/<key> blocks, so a front slice is enough to
 // classify a node without decoding every volunteer's full config.
@@ -3736,7 +4229,7 @@ function parseOpenVpnFront(text) {
   return out;
 }
 
-// VPN Gate volunteers share one CA / client cert / client key, so
+// 住宅出口源 volunteers share one CA / client cert / client key, so
 // the YAML carries them once as anchors and every home node
 // references them. Extracted from the first accepted node's config
 // (front slice first, full decode only if the blocks run past it).
@@ -3792,10 +4285,12 @@ function parseVpnGateList(text) {
     const front = parseOpenVpnFront(decodeBase64Front(row.configB64, 4096));
     const proto = front.proto || front.remoteProto;
     if (proto !== "tcp" && proto !== "tcp-client") continue;
-    const server = front.remoteHost || row.ip;
+    const server = row.ip || front.remoteHost; // cfnew: IP literal, no DNS for home server through dialer
     const port = front.remotePort || 443;
     if (!/^[A-Za-z0-9.-]+$/.test(server) || port < 1 || port > 65535) continue;
-    if (/public-vpn/i.test(server) || server.startsWith("219.100.37.")) continue;
+    if (/public-vpn/i.test(server) || server.startsWith("219.100.37.") ||
+        /public-vpn/i.test(front.remoteHost || "") ||
+        String(front.remoteHost || "").startsWith("219.100.37.")) continue;
     const token = (v) => /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(v || "") ? v : "";
     nodes.push({
       server, port,
@@ -3860,10 +4355,12 @@ async function fetchHomeChainNodesInner() {
 }
 
 async function buildHomeChainSubscription(cfg, ctx) {
-  if (cfg.echEnabled) await raceTimeout(fetchEchConfig(cfg), 700);
+  // Front nodes CFBox-form like ordinary Clash (2026-12-29):
+  // dynamic ECH + fp chrome, no fragment, native early data.
+  cfg = cfboxForcedCfg(cfg);
   // CF front: existing subscription nodes, TLS 443 only, cap 20.
   // No TLS front = fail closed (503): never fall back to a
-  // plaintext front or a direct OpenVPN dial.
+  // plaintext front or a direct 住宅协议 dial.
   const all = await collectNodes(cfg, ctx, true);
   const front = all.filter((n) => n.port === 443).slice(0, HOME_FRONT_MAX);
   if (!front.length) throw new Error("no TLS443 CF front node");
@@ -3880,35 +4377,36 @@ async function buildHomeChainSubscription(cfg, ctx) {
     a.countryShort.localeCompare(b.countryShort) || b.speed - a.speed);
 
   const lines = [
-    "# CFPulse 家宽链式订阅：客户端 -> CF前置 -> VPN Gate 志愿者家宽(OpenVPN/TCP) -> 目标",
+    "# CFPulse 家宽链式订阅：客户端 -> CF前置 -> 住宅出口(住宅协议/TCP) -> 目标",
     "# 需要 Mihomo >= 1.19.25（openvpn 出站支持版本有两种说法，以实测为准；旧版内核无法加载本配置）",
-    "# 出口为志愿者住宅宽带（日韩等）；家宽组全部不可用时断流，不回退直连/CF出口（fail-closed）",
+    "# 出口为志愿者住宅宽带（日韩等）；家宽自动会自己往下换，国内/LAN 直连",
+    // Header/DNS aligned to cfnew home chain (2026-12-30): plain
+    // direct nameservers, NO respect-rules and NO DoH-through-
+    // the-home-group. The old respect-rules + nameserver
+    // "...#节点选择" made DNS (incl. front ECH/host lookups)
+    // depend on the home group that itself needs the front:
+    // chicken-and-egg, near-all home nodes dead.
+    "mixed-port: 7890",
+    "allow-lan: false",
     "mode: rule",
     "log-level: info",
     "ipv6: false",
+    "unified-delay: true",
+    "tcp-concurrent: true",
+    "external-controller: 127.0.0.1:9090",
     "dns:",
     "  enable: true",
     "  ipv6: false",
-    "  respect-rules: true",
     "  enhanced-mode: fake-ip",
     "  fake-ip-range: 198.18.0.1/16",
-    "  fake-ip-filter:",
-    "    - \"*.lan\"",
-    "    - \"localhost\"",
-    "  nameserver-policy:",
-    "    \"+.lan\": system",
-    "    \"localhost\": system",
     "  nameserver:",
-    "    - https://8.8.8.8/dns-query#" + HOME_MAIN_GROUP,
-    "    - https://1.1.1.1/dns-query#" + HOME_MAIN_GROUP,
-    "  proxy-server-nameserver:",
     "    - https://223.5.5.5/dns-query",
+    "    - https://1.1.1.1/dns-query",
     "proxies:",
   ];
-  // Front nodes: same shape as the ordinary Clash subscription
-  // (fixed root path + native early-data fields). ECH injected like
-  // ordinary Clash nodes (ech-opts, fingerprint omitted then:
-  // Mihomo ECH + client-fingerprint conflict).
+  // Front nodes aligned to cfnew home chain (real file
+  // 2026-12-30): TLS + fp chrome + ech-opts (query-server-name
+  // cloudflare-ech.com) on every front node, ws path /?ed=2048.
   const usedNames = new Set([HOME_FRONT_GROUP, HOME_AUTO_GROUP,
     HOME_SELECT_GROUP, HOME_MAIN_GROUP]);
   const frontNames = [];
@@ -3924,15 +4422,12 @@ async function buildHomeChainSubscription(cfg, ctx) {
     if (n.protocol === "trojan")
       lines.push("    password: " + yamlStr(cfg.trojanPassword || cfg.uuid));
     else lines.push("    uuid: " + yamlStr(cfg.uuid));
-    lines.push("    udp: false",
+    lines.push("    udp: true",
       "    network: " + (n.transport === "xhttp" ? "xhttp" : "ws"),
       "    tls: true",
       "    servername: " + yamlStr(n.sni || nodeDomain(cfg)),
-      ...(cfg.fp && !echActive(cfg) ? ["    client-fingerprint: " + cfg.fp] : []),
-      "    skip-cert-verify: false",
-      ...(echActive(cfg) ? ["    ech-opts:", "      enable: true",
-        "      config: " + yamlStr(echStaticConfig(cfg))] : []),
-      ...clashFragmentLines(cfg));
+      "    client-fingerprint: chrome",
+      "    skip-cert-verify: false");
     if (n.transport === "xhttp") {
       lines.push("    alpn: [h2]",
         "    xhttp-opts:",
@@ -3941,14 +4436,15 @@ async function buildHomeChainSubscription(cfg, ctx) {
         "      mode: " + yamlStr(cfg.xhttpMode));
     } else {
       lines.push("    ws-opts:",
-        "      path: " + yamlStr(wsPathNoEd(cfg, n)),
-        ...(cfg.wsEarlyData ? ["      max-early-data: 2048",
-          "      early-data-header-name: Sec-WebSocket-Protocol"] : []),
+        "      path: " + yamlStr(wsSubPath(cfg, n)),
         "      headers:",
         "        Host: " + yamlStr(n.sni || nodeDomain(cfg)));
     }
+    lines.push("    ech-opts:",
+      "      enable: true",
+      "      query-server-name: " + yamlStr(cfg.echDomain || "cloudflare-ech.com"));
   }
-  // Home nodes: OpenVPN/TCP dialed THROUGH the CF front group.
+  // Home nodes: 住宅协议/TCP dialed THROUGH the CF front group.
   let anchored = false;
   for (const n of home) {
     lines.push("  - name: " + yamlStr(n.name),
@@ -3959,12 +4455,12 @@ async function buildHomeChainSubscription(cfg, ctx) {
       "    username: vpn",
       "    password: vpn",
       "    udp: false");
-    if (n.cipher) lines.push("    cipher: " + yamlStr(n.cipher));
-    if (n.dataCiphers.length)
-      lines.push("    data-ciphers: [" +
-        n.dataCiphers.map(yamlStr).join(", ") + "]");
-    if (n.auth) lines.push("    auth: " + yamlStr(n.auth));
-    if (n.compLzo) lines.push("    comp-lzo: " + yamlStr(n.compLzo));
+    // cfnew shape: cipher/auth only, with CBC/SHA1 defaults.
+    // No data-ciphers/comp-lzo: Mihomo defaults (GCM) or a
+    // negotiated mismatch kill the data channel on VPNGate's
+    // old SoftEther servers.
+    lines.push("    cipher: AES-128-CBC"); // cfnew fixed, source cipher ignored
+    lines.push("    auth: SHA1");
     if (!anchored) {
       for (const [field, anchor, pem] of [["ca", "vg-ca", certs.ca],
           ["cert", "vg-cert", certs.cert], ["key", "vg-key", certs.key]]) {
@@ -3978,6 +4474,10 @@ async function buildHomeChainSubscription(cfg, ctx) {
     }
     lines.push("    handshake-timeout: 30",
       "    remote-dns-resolve: true",
+      // cfnew carries node dns; Mihomo docs: dns only takes
+      // effect with remote-dns-resolve. Without it the remote
+      // hostname resolution falls back to the global resolver.
+      "    dns: [ 8.8.8.8, 1.1.1.1 ]",
       "    dialer-proxy: " + yamlStr(HOME_FRONT_GROUP));
   }
   lines.push("proxy-groups:",
@@ -3985,6 +4485,7 @@ async function buildHomeChainSubscription(cfg, ctx) {
     "    type: url-test",
     "    url: https://www.gstatic.com/generate_204",
     "    interval: 300",
+    "    tolerance: 50",
     "    proxies:");
   for (const name of frontNames) lines.push("      - " + yamlStr(name));
   lines.push("  - name: " + yamlStr(HOME_AUTO_GROUP),
@@ -4003,7 +4504,11 @@ async function buildHomeChainSubscription(cfg, ctx) {
     "    proxies:",
     "      - " + yamlStr(HOME_AUTO_GROUP),
     "      - " + yamlStr(HOME_SELECT_GROUP),
+    "      - " + yamlStr(HOME_FRONT_GROUP),
+    "      - DIRECT",
     "rules:",
+    "  - GEOIP,LAN,DIRECT,no-resolve",
+    "  - GEOIP,CN,DIRECT,no-resolve",
     "  - MATCH," + HOME_MAIN_GROUP,
     "");
   return { body: lines.join("\n"),
@@ -4371,7 +4876,7 @@ async function socks5Connect(cfg, host, port) {
   return socks5ConnectValue(cfg.socks5, host, port);
 }
 
-/* Downstream read discipline (cfnew shape, 2026-12-24): BYOB
+/* Downstream read discipline (参考实现 shape, 2026-12-24): BYOB
    reads into a 64KB buffer so one read can fill one whole
    downstream frame instead of many small default-reader chunks
    each paying coalesce/copy/frame overhead (卡顿). Buffer
@@ -4678,7 +5183,8 @@ function clientHelloSni(data) {
 /* Unified outbound attempt planner (WS + xhttp share it so the
    two transports can never drift). With every line-A switch off
    the order is exactly the historical one:
-     auto:   direct -> [SOCKS5 if qj] -> ProxyIP (TLS only)
+     auto:   direct -> [SOCKS5 if qj] -> ProxyIP (443 TLS SNI /
+             80 plaintext HTTP Host routing)
      always: ProxyIP -> direct (last resort)
    Line-A precedence, all opt-in:
      chain profile (path id)  >  forced-SOCKS5 domain  >  normal
@@ -4694,6 +5200,26 @@ function makeAttemptPlanner(cfg, parsed, getReplay, ctx) {
   };
   const queueProxy = () => {
     if (proxyQueued || cfg.proxyIpMode === "off") return;
+    // Plain-HTTP port-80 targets (2026-12-29 log: Mihomo url-test
+    // dest cp.cloudflare.com:80, direct "Stream was cancelled" in
+    // 11ms, retries 0 -- CF-fronted :80 direct is refused at once
+    // and the 443-only gate left no fallback, so every node test
+    // timed out). A ProxyIP is a CF edge address: dialing it on
+    // port 80 and replaying the plaintext request lets the edge
+    // route by the Host header, exactly like SNI routing on 443.
+    // Only a complete HTTP request head qualifies (re-checked as
+    // chunks land, same as the ClientHello gate below); anything
+    // else on :80 keeps the old no-ProxyIP behaviour.
+    if (Number(parsed.port) === 80) {
+      const replay = getReplay();
+      if (!replay || isTlsClientHello(replay) ||
+          !replayLooksComplete(replay)) return;
+      proxyQueued = true;
+      for (const p of selectProxyIps(cfg, ctx).slice(0, 5)) {
+        attempts.push({ via: "proxyip:" + p.ip, host: p.ip, port: 80 });
+      }
+      return;
+    }
     // ProxyIP is an SNI relay to the CF edge: only 443 targets
     // can present a matching certificate. Non-443 TLS through
     // it wins the first-byte race with a wrong-cert ServerHello
@@ -4805,7 +5331,7 @@ function replayLooksComplete(data) {
 // throttle disables itself for this connection instead of
 // stalling it. Single-variable
 // frame A/B 2026-12-24 (usable but 1080p laggy): small reads
-// (<32KB, e.g. 16KB TLS records) coalesce Grain-style (cfnew/
+// (<32KB, e.g. 16KB TLS records) coalesce Grain-style (参考实现/
 // CFBox shape) up to one 32KB frame with a 1ms tail flush, so a
 // video burst pays one ws.send/TLS record per 32KB instead of
 // per small read; large reads flush any pending tail first, then
@@ -4923,7 +5449,7 @@ async function pumpDownstream(up, first, firstRead, sendRaw, headerPrefix, queue
 
 
 /* ---------------- A/B transport: uplink batching + dialling ---------------- */
-// upBatch (default ON since v18, cfnew Grain shape): coalesce
+// upBatch (default ON since v18, 参考实现 Grain shape): coalesce
 // small client->upstream writes into 32KB / 2ms batches; a chunk
 // already >=8KB flushes at once so bulk upload never waits on the
 // timer. OFF (env/panel) returns the raw writer untouched. Only
@@ -4968,7 +5494,7 @@ function makeUpWriter(raw, cfg) {
   };
 }
 
-// Bounded drain helpers (close收尾排空, cfnew shape): flush the
+// Bounded drain helpers (close收尾排空, 参考实现 shape): flush the
 // upBatch tail and wait for a send queue to empty, but never hang
 // close forever on a stuck/abnormal metric -- caps are hard.
 const DRAIN_UP_MS = 2000, DRAIN_DOWN_MS = 5000;
@@ -5017,13 +5543,15 @@ function retryEligible(st) {
 // (re-checked as chunks arrive, since the hello may follow the
 // header in its own message).
 //
-// First-byte reroute window is 900ms (500ms tried 2026-12-25,
-// rolled back same day at Lain's direction): a complete
-// first flight with zero downstream bytes for 900ms is a hung
+// First-byte reroute window is 3500ms (CFBox-aligned;
+// 900ms killed silent-but-valid direct attempts during
+// Mihomo url-test, then serial ProxyIP retries blew the
+// client timeout): a complete first flight with zero
+// downstream bytes for 3500ms is a hung
 // egress, so switch route then; with no alternative the silent
 // connection is still accepted (never worse than waiting).
 // raceDial OFF: the old sequential loop, one attempt at a time,
-// 900ms first-byte decision each (silent complete-hello attempt
+// 3500ms first-byte decision each (silent complete-hello attempt
 // switches route then; with no alternative it is still accepted).
 // raceDial ON (default): staggered parallel attempts (one new
 // attempt every 120ms, max 3 concurrent), first downstream byte
@@ -5045,7 +5573,7 @@ function retryEligible(st) {
 // first downstream chunk in pumpDownstream (CFBox shape).
 // Resolves { up, first, firstRead, via }, null if the client went
 // away mid-dial, or throws the last attempt error.
-const FIRST_BYTE_MS = 900;
+const FIRST_BYTE_MS = 3500; // CFBox-aligned (was 900ms)
 // Fake-alive breaker + per-domain success memory (isolate-only).
 // host -> { via, failUntil: Map via->ts, okAt } ; bounded size.
 const domainMemory = new Map();
@@ -5082,6 +5610,71 @@ function isTlsFatalAlert(first) {
 }
 const RACE_STAGGER_MS = 120;
 const RACE_MAX_CONCURRENT = 3;
+/* ---------------- anti-abuse: target block + data budget ----------------
+   (2026-12-30, CFPilot/CFNext report comparison) Private and
+   reserved destinations are refused at the single dial choke
+   point so a leaked UUID cannot turn the Worker into an
+   internal-network scanner or cloud-metadata fetcher.
+   Residual: a public domain resolving to a private address
+   cannot be seen here (connect() resolves internally). */
+function isBlockedIpv4(a, b, c, d) {
+  if (a === 0 || a === 10 || a === 127) return true; // this-net, private, loopback
+  if (a === 169 && b === 254) return true; // link-local incl. cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // private
+  if (a === 192 && b === 168) return true; // private
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF special / TEST-NET-1
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT shared space
+  if (a >= 240) return true; // reserved incl. 255.255.255.255
+  return false;
+}
+function isBlockedTarget(host) {
+  const h = String(host || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!h) return true;
+  if (h === "localhost" || h.endsWith(".localhost") ||
+      h.endsWith(".local") || h.endsWith(".internal") ||
+      h === "metadata.google.internal") return true;
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const o = v4.slice(1).map(Number);
+    if (o.some((n) => n > 255)) return true;
+    return isBlockedIpv4(o[0], o[1], o[2], o[3]);
+  }
+  if (h.includes(":")) {
+    const g = expandIpv6(h);
+    if (!g || g.length !== 8) return true;
+    if (g.every((n) => n === 0)) return true; // ::
+    if (g.slice(0, 7).every((n) => n === 0) && g[7] === 1) return true; // ::1
+    if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
+    // IPv4-mapped / compatible: judge the embedded v4 address.
+    if (g.slice(0, 5).every((n) => n === 0) && (g[5] === 0xffff || g[5] === 0))
+      return isBlockedIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
+    return false;
+  }
+  return false; // public domain: allowed (resolution not visible here)
+}
+// Per-session up+down byte budget. Limit is read lazily on
+// first use: the WS fast path starts on env defaults and the
+// KV config is merged in before the first frame is handled.
+function makeDataBudget(cfg) {
+  let limit = -1, used = 0;
+  return {
+    add(n) {
+      if (limit < 0) {
+        const mb = Number(cfg && cfg.dataBudgetMB);
+        limit = Number.isFinite(mb) && mb > 0 ? mb * 1024 * 1024 : 0;
+      }
+      if (!limit) return true;
+      used += n;
+      return used <= limit;
+    },
+  };
+}
+
 async function dialUpstream(cfg, parsed, session, opts) {
   // Attempt order / fallback eligibility come from the line-A
   // planner (makeAttemptPlanner): chain / forced-SOCKS5 are
@@ -5089,7 +5682,11 @@ async function dialUpstream(cfg, parsed, session, opts) {
   // attempt there and can never bypass fail-closed. planner.attempts
   // is a live array and queueFallback is idempotent, which the race
   // tick re-check relies on (TLS hello may arrive after the header).
+  if (isBlockedTarget(parsed.host))
+    throw new Error("destination blocked (private/reserved address)");
   const attempts = opts.planner.attempts;
+  const onEv = opts.onEvent || (() => {});
+  const dialT0 = Date.now();
   const queueFallback = opts.planner.queueFallback;
   // Domain memory: remembered successful via first; vias in
   // breaker cooldown go last (never removed: sole attempt and
@@ -5123,7 +5720,7 @@ async function dialUpstream(cfg, parsed, session, opts) {
   // initial orderAttempts so planner order (direct first) and
   // domain-memory ordering of the initial attempts are unchanged.
   if (cfg.raceDial) queueFallback();
-  // cfnew dials direct 2-way concurrently: a second direct
+  // 参考实现 dials direct 2-way concurrently: a second direct
   // attempt (same target, fresh connect() => possibly another
   // egress path) hedges a bad/slow first dial. It slots in as
   // the 3rd launch (240ms stagger, after direct + first
@@ -5142,6 +5739,9 @@ async function dialUpstream(cfg, parsed, session, opts) {
     mem.failUntil.set(via, Date.now() + 60000); };
 
   const startAttempt = async (attempt) => {
+    onEv("attempt_start", { via: attempt.via, ms: Date.now() - dialT0,
+      replayLen: session.replay ? session.replay.length : 0,
+      sni: clientHelloSni(session.replay) || null });
     // Line-A openAttempt covers direct / ProxyIP / SOCKS5 value /
     // HTTP CONNECT / chain profiles uniformly.
     const up = await openAttempt(attempt, parsed);
@@ -5162,13 +5762,22 @@ async function dialUpstream(cfg, parsed, session, opts) {
     try { up.socket.close(); } catch (e) {}
   };
   const firstByte = async (up) => {
-    if (up.leftover && up.leftover.length)
-      return { first: { done: false, value: up.leftover }, firstRead: null };
+    const fbT0 = Date.now();
+    const logFb = (first) => onEv("first_byte", { via: up.via,
+      ms: Date.now() - fbT0, totalMs: Date.now() - dialT0,
+      timeout: Boolean(first.timeout), done: Boolean(first.done),
+      bytes: first.value ? first.value.length : 0,
+      fatal: isTlsFatalAlert(first) });
+    if (up.leftover && up.leftover.length) {
+      const first = { done: false, value: up.leftover }; logFb(first);
+      return { first, firstRead: null };
+    }
     const firstRead = up.readNext(); // BYOB ownership closure, see makeUpReader
     const first = await Promise.race([
       firstRead,
       new Promise((res) => setTimeout(() => res({ timeout: true }), FIRST_BYTE_MS)),
     ]);
+    logFb(first);
     return { first, firstRead };
   };
   const clientGone = () => Boolean(opts.isClosed && opts.isClosed());
@@ -5224,6 +5833,8 @@ async function dialUpstream(cfg, parsed, session, opts) {
         return { up, first, firstRead, via: up.via };
       } catch (err) {
         lastErr = err;
+        onEv("attempt_fail", { via: attempts[i].via, ms: Date.now() - dialT0,
+          err: String(err && err.message || err).slice(0, 160) });
         memFail(attempts[i].via);
         closeUp(up);
         queueFallback(); orderAttempts(i + 1);
@@ -5264,6 +5875,8 @@ async function dialUpstream(cfg, parsed, session, opts) {
         finish(reject, lastErr || new Error("all upstream attempts failed"));
     };
     const fail = (state, err) => {
+      onEv("attempt_fail", { via: state.attempt.via, ms: Date.now() - dialT0,
+        err: String(err && err.message || err).slice(0, 160) });
       memFail(state.attempt.via);
       running.delete(state);
       closeUp(state.up);
@@ -5383,7 +5996,14 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
   let protocol = null; // "vless" | "trojan"
   let session = null;
   let closed = false;
+  let ackSent = false; // VLESS TCP response header sent at parse time
+  const wsSid = Math.random().toString(36).slice(2, 10);
+  const wsT0 = Date.now();
+  let wsDest = null, wsVia = null;
+  const wsLog = (ev, fields) => logEvent(ev,
+    { sid: wsSid, ms: Date.now() - wsT0, ...(fields || {}) });
   const retryState = makeRetryState();
+  const budget = makeDataBudget(cfg); // per-session up+down cap
   // Keep the isolate/request alive for the whole WS session: without
   // ctx.waitUntil the runtime can reap the floating downstream pump
   // seconds into a download (断流), since no client messages arrive
@@ -5398,15 +6018,15 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
   // (loaded config merged in, or timeout/error -> env defaults),
   // so panel toggles (enableVless/Trojan, ProxyIP/SOCKS5/DoH)
   // still apply to this session without gating the handshake.
-  let cfgSettled = !cfgReady;
-  const preCfgQueue = [];
-  let preCfgBytes = 0;
-  const dispatch = (data) => {
-    if (cfgSettled) return onMessage(data);
-    preCfgBytes += data.length;
-    if (preCfgBytes > MAX_UDP_BUFFER) return closeWs(1008, "buffer too large");
-    preCfgQueue.push(data);
-  };
+  // Serial inbound (CFBox/cfnew pipeTo shape): frames are
+  // processed one at a time in arrival order by the
+  // ReadableStream->WritableStream pipe at the bottom of this
+  // function. The first write awaits cfgReady (config merged
+  // before any frame is handled, like CFBox loading KV before
+  // WS handling); later writes resolve immediately. No
+  // preCfgQueue replay loop, no synchronous fast path that
+  // can overtake a queued frame.
+  let cfgGate = null;
   if (cfgReady) {
     if (ctx && ctx.waitUntil) { try { ctx.waitUntil(cfgReady.catch(() => {})); } catch (e) {} }
     cfgReady.then((loaded) => {
@@ -5431,17 +6051,18 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
         cfg._chainProfileId = chainId; // per-connection, not in KV
         if (!cfg._kv) cfg._kv = kvRef;
       }
-    }).catch(() => {}).finally(() => {
-      cfgSettled = true;
-      for (const d of preCfgQueue.splice(0)) onMessage(d);
-    });
+    }).catch(() => {});
+    cfgGate = cfgReady.catch(() => {});
   }
 
   const closeWs = (code, reason) => {
     if (closed) return;
     closed = true;
+    wsLog("ws_close", { code, reason: String(reason || "").slice(0, 160),
+      dest: wsDest, via: wsVia, sent: retryState.sent,
+      retries: retryState.retries });
     const closingSession = session;
-    // Close drain (cfnew shape, bounded): flush upBatch tail to
+    // Close drain (参考实现 shape, bounded): flush upBatch tail to
     // upstream and let queued downstream frames leave before the
     // close frame, so the tail is not discarded. Caps prevent a
     // stuck queue/metric from hanging close or lifetime forever.
@@ -5488,7 +6109,6 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
     if (!session) {
       headerBuffer = concatBytes(headerBuffer, chunk);
-      if (headerBuffer.length > MAX_HEADER_BYTES) return closeWs(1008, "header too large");
       if (!protocol) {
         if (headerBuffer[0] === 0x00) protocol = "vless";
         else if (/^[0-9a-fA-F]+$/.test(new TextDecoder().decode(headerBuffer.subarray(0, Math.min(56, headerBuffer.length))))) {
@@ -5496,7 +6116,7 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
           protocol = "trojan";
         } else return closeWs(1008, "unknown protocol");
       }
-      if (protocol === "vless" && !cfg.enableVless) return closeWs(1008, "VLESS disabled");
+      if (protocol === "vless" && !cfg.enableVless && cfg.cfboxSubMode === false) return closeWs(1008, "VLESS disabled");
       if (protocol === "trojan" && !cfg.enableTrojan) return closeWs(1008, "Trojan disabled");
       let parsed;
       try {
@@ -5504,15 +6124,28 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
           ? parseVlessHeader(headerBuffer, cfg.uuidBytes)
           : parseTrojanHeader(headerBuffer, cfg.trojanPassword || cfg.uuid);
       } catch (err) { return closeWs(1008, "authentication rejected"); }
-      if (!parsed) return;
+      if (!parsed) {
+        // Limit applies to an incomplete header only: a single
+        // large first frame carrying header+payload must parse,
+        // not be rejected for its total size.
+        if (headerBuffer.length > MAX_HEADER_BYTES) return closeWs(1008, "header too large");
+        return;
+      }
       headerBuffer = new Uint8Array(0);
+      wsDest = parsed.host + ":" + parsed.port;
+      wsLog("ws_session", { proto: protocol, dest: wsDest,
+        cmd: parsed.command, earlyBytes: earlyData ? earlyData.length : 0,
+        initialBytes: parsed.initialData ? parsed.initialData.length : 0,
+        sni: clientHelloSni(parsed.initialData) || null });
       session = { kind: "connecting", replay: new Uint8Array(0),
                   activeWriters: new Set(), writeChain: Promise.resolve() };
+      // VLESS ack merged into first downstream frame (CFBox shape).
       startSession(parsed).catch((e) => closeWs(1011, ("upstream: " + String(e && e.message || e)).slice(0, 120)));
     } else if (session.kind === "tcp") {
       // WritableStream queues writes in order internally; chaining
       // each write behind the previous one's drain caps upload at one
       // chunk per drain cycle. Fire directly, keep order via stream.
+      if (!budget.add(chunk.length)) return closeWs(1008, "data budget exceeded");
       retryNoteUplink(retryState, chunk);
       const tcpSession = session;
       session.writer.write(chunk).catch(() => {
@@ -5527,6 +6160,7 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
       // deadlocks (upstream waits for ClientHello, we wait for upstream)
       // and the buffered bytes were then discarded. Keep a replay copy
       // so a failed attempt can be retried via ProxyIP/SOCKS5.
+      if (!budget.add(chunk.length)) return closeWs(1008, "data budget exceeded");
       pendingClient.push(chunk); pendingBytes += chunk.length;
       if (pendingBytes > MAX_UDP_BUFFER) return closeWs(1008, "buffer too large");
       session.replay = concatBytes(session.replay, chunk);
@@ -5534,8 +6168,13 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
       // Forward live to every in-flight attempt (one in sequential
       // mode, several while raceDial is racing); replay copy above
       // covers attempts that have not started yet.
+      // Capture targets at arrival: an attempt starting after
+      // this chunk snapshots it from session.replay, so writing
+      // it live to that attempt too would duplicate the first
+      // flight (duplicate ClientHello = upstream TLS fatal).
+      const targets = [...session.activeWriters];
       session.writeChain = session.writeChain.then(async () => {
-        for (const up of [...session.activeWriters]) {
+        for (const up of targets) {
           try { await up.writer.write(chunk); } catch (e) {}
         }
       }).catch(() => {});
@@ -5569,8 +6208,9 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     // Local 204 probe short-circuit (opt-in, plaintext only).
     if (!isRetry && isLocal204Dest(cfg, parsed) &&
         await waitLocal204(() => session.replay, () => closed)) {
-      if (protocol === "vless")
+      if (protocol === "vless" && !ackSent)
         ws.send(concatBytes(new Uint8Array([parsed.version, 0]), LOCAL204_RESPONSE));
+      else if (protocol === "vless") ws.send(LOCAL204_RESPONSE);
       else ws.send(LOCAL204_RESPONSE);
       return closeWs(1000, "local 204");
     }
@@ -5582,16 +6222,21 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     const planner = makeAttemptPlanner(cfg, parsed, () => session.replay, ctx);
     if (planner.fatal) throw new Error(planner.fatal);
     const sendDown = (value) => {
-      if (!closed && value && value.length) { retryState.sent += value.length; ws.send(value); }
+      if (closed || !value || !value.length) return;
+      if (!budget.add(value.length)) return closeWs(1008, "data budget exceeded");
+      retryState.sent += value.length; ws.send(value);
     };
-    // VLESS response header merges into the first downstream chunk
-    // inside pumpDownstream (no separate header frame).
+    // VLESS ack already sent at header parse (see onMessage);
+    // pumpDownstream gets no header prefix for TCP.
     const dialed = await dialUpstream(cfg, parsed, session, {
       planner, isClosed: () => closed,
+      onEvent: (ev, f) => wsLog("ws_dial_" + ev, { dest: wsDest, ...f }),
     });
     if (!dialed) return; // client went away mid-dial
     retryState.replay = session.replay;
     const gen = ++retryState.gen;
+    wsVia = dialed.via;
+    wsLog("ws_dial_ok", { dest: wsDest, via: wsVia, retry: Boolean(isRetry) });
     session = { kind: "tcp", socket: dialed.up.socket, writer: dialed.up.writer,
                 writeChain: dialed.up.chain, via: dialed.via };
     // Post-install retry (once, zero-downstream only): winner
@@ -5608,7 +6253,7 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
         closeWs(1011, ("upstream: " + String(e && e.message || e)).slice(0, 120)));
     };
     pumpDownstream(dialed.up, dialed.first, dialed.firstRead, sendDown,
-      protocol === "vless" ? new Uint8Array([parsed.version, 0]) : null,
+      protocol === "vless" && !ackSent ? new Uint8Array([parsed.version, 0]) : null,
       () => ws.bufferedAmount || 0)
           .catch(() => {})
           .finally(() => {
@@ -5690,61 +6335,57 @@ function handleWebSocket(ws, cfg, earlyData, ctx, cfgReady) {
     ws.send(frame);
   }
 
-  // Inbound scheduling (cfnew explicit serial chain shape, kept
-  // zero-latency on the common path): binary frames dispatch
-  // synchronously while the chain is idle; anything arriving
-  // while an async decode is in flight queues behind it in
-  // arrival order (a binary frame can no longer overtake a
-  // queued Blob/string frame). Queue capped like cfnew
-  // (16MB / 4096 messages); overflow closes the session instead
-  // of buffering unboundedly behind a slow decode.
-  let inboundChain = Promise.resolve();
-  let inboundPending = 0, inboundBytes = 0;
+  // Inbound: CFBox/cfnew serial pipeTo shape. Early data is
+  // enqueued first, then every WS message; a WritableStream
+  // write() handles exactly one frame and the next frame is
+  // not pulled until it returns, so header/payload frames
+  // can never race or overtake (the old synchronous dispatch
+  // + preCfgQueue replay could). write() awaits cfgGate on
+  // the first frame only (config ready before handling,
+  // CFBox order) and returns after dispatch -- it does NOT
+  // await dial/first-byte, so split-frame payload still
+  // reaches the in-flight attempt live via the connecting
+  // branch, exactly as CFBox queues it behind the header
+  // write that dials and writes the initial payload.
+  // Queue capped (16MB / 4096 messages); overflow closes.
+  let inboundController = null;
+  let inboundQueued = 0, inboundBytes = 0;
   const INBOUND_MAX_BYTES = 16 * 1024 * 1024, INBOUND_MAX_MSGS = 4096;
-  const enqueueInbound = (produce) => {
-    inboundPending++;
-    inboundChain = inboundChain.then(async () => {
-      const data = await produce();
-      if (data && data.length) { inboundBytes -= data.length; dispatch(data); }
-    }).catch(() => closeWs(1011, "websocket message decode failed"))
-      .finally(() => { inboundPending--; });
-  };
-  ws.addEventListener("message", (event) => {
-    const raw = event.data;
-    const isBinary = ArrayBuffer.isView(raw) ||
-      raw instanceof ArrayBuffer ||
-      Object.prototype.toString.call(raw) === "[object ArrayBuffer]";
-    if (isBinary) {
-      const data = ArrayBuffer.isView(raw)
-        ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-        : new Uint8Array(raw);
-      if (!data.length) return;
-      if (!inboundPending) { dispatch(data); return; } // fast path
-      inboundBytes += data.length;
-      if (inboundBytes > INBOUND_MAX_BYTES || inboundPending > INBOUND_MAX_MSGS)
-        return closeWs(1008, "inbound queue too large");
-      enqueueInbound(() => data);
-      return;
-    }
-    if (inboundPending > INBOUND_MAX_MSGS)
+  const inboundStream = new ReadableStream({
+    start(controller) { inboundController = controller; },
+  });
+  const enqueueInbound = (raw) => {
+    if (closed) return;
+    const size = raw && raw.byteLength ? raw.byteLength
+      : raw && raw.length ? raw.length : 0;
+    inboundQueued++; inboundBytes += size;
+    if (inboundBytes > INBOUND_MAX_BYTES || inboundQueued > INBOUND_MAX_MSGS)
       return closeWs(1008, "inbound queue too large");
-    enqueueInbound(async () => {
+    try { inboundController.enqueue(raw); } catch (e) {}
+  };
+  inboundStream.pipeTo(new WritableStream({
+    async write(raw) {
+      inboundQueued--;
+      if (cfgGate) { const gate = cfgGate; cfgGate = null; await gate; }
+      if (closed) return;
       let data = raw;
       if (typeof data === "string") data = new TextEncoder().encode(data);
+      else if (ArrayBuffer.isView(data))
+        data = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      else if (data instanceof ArrayBuffer ||
+               Object.prototype.toString.call(data) === "[object ArrayBuffer]")
+        data = new Uint8Array(data);
       else if (data && typeof data.arrayBuffer === "function")
         data = new Uint8Array(await data.arrayBuffer());
       else data = new Uint8Array(data);
-      inboundBytes += data.length;
-      if (inboundBytes > INBOUND_MAX_BYTES) {
-        closeWs(1008, "inbound queue too large");
-        return null;
-      }
-      return data;
-    });
-  });
+      inboundBytes -= data.length;
+      if (data.length) onMessage(data);
+    },
+  })).catch(() => { if (!closed) closeWs(1011, "websocket inbound failed"); });
+  ws.addEventListener("message", (event) => enqueueInbound(event.data));
   ws.addEventListener("close", () => closeWs(1000, "client closed"));
   ws.addEventListener("error", () => closeWs(1011, "websocket error"));
-  if (earlyData && earlyData.length) dispatch(earlyData);
+  if (earlyData && earlyData.length) enqueueInbound(earlyData);
 }
 
 
@@ -5766,10 +6407,10 @@ function decodeEarlyData(request, cfg) {
 // Returns { bytes, protocol } for the first Sec-WebSocket-Protocol
 // token shaped like early data, else null.
 function decodeEarlyDataEntry(request, cfg) {
-  // Direct decode like CFBox/cfnew: no UUID pre-check (the header
+  // Direct decode like 参考实现: no UUID pre-check (the header
   // parser authenticates), only a cheap shape check so an ordinary
-  // subprotocol name is not mistaken for early data. No echo in
-  // the 101, matching CFBox/cfnew.
+  // subprotocol name is not mistaken for early data. The token
+  // is echoed in the 101 (Mihomo requires subprotocol selection).
   const header = request.headers.get("sec-websocket-protocol") || "";
   if (!header || header.length > 8192) return null;
   for (const protocol of header.split(",").map((x) => x.trim()).filter(Boolean)) {
@@ -5811,7 +6452,9 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
   let protocol = null;
   let session = null;
   let closed = false;
+  let ackSent = false; // VLESS TCP ack at parse time, same as WS
   const retryState = makeRetryState();
+  const budget = makeDataBudget(cfg); // per-session up+down cap
   const pending = [];
   let pendingBytes = 0;
   const close = () => {
@@ -5835,7 +6478,6 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
     if (closed || !chunk || !chunk.length) return;
     if (!session) {
       headerBuffer = concatBytes(headerBuffer, chunk);
-      if (headerBuffer.length > MAX_HEADER_BYTES) return close();
       if (!protocol) {
         if (headerBuffer[0] === 0x00) protocol = "vless";
         else if (headerBuffer.length >= 58 &&
@@ -5844,7 +6486,7 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
                  /^[0-9a-fA-F]+$/.test(new TextDecoder().decode(headerBuffer))) return;
         else return close();
       }
-      if (protocol === "vless" && !cfg.enableVless) return close();
+      if (protocol === "vless" && !cfg.enableVless && cfg.cfboxSubMode === false) return close();
       if (protocol === "trojan" && !cfg.enableTrojan) return close();
       let parsed;
       try {
@@ -5852,12 +6494,17 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
           ? parseVlessHeader(headerBuffer, cfg.uuidBytes)
           : parseTrojanHeader(headerBuffer, cfg.trojanPassword || cfg.uuid);
       } catch (e) { return close(); }
-      if (!parsed) return;
+      if (!parsed) {
+        if (headerBuffer.length > MAX_HEADER_BYTES) return close();
+        return;
+      }
       headerBuffer = new Uint8Array(0);
       session = { kind: "connecting", replay: new Uint8Array(0),
                   activeWriters: new Set(), writeChain: Promise.resolve() };
+      // VLESS ack merged into first downstream frame (CFBox shape).
       start(parsed).catch(() => close());
     } else if (session.kind === "tcp") {
+      if (!budget.add(chunk.length)) return close();
       retryNoteUplink(retryState, chunk);
       const tcpSession = session;
       session.writer.write(chunk).catch(() => {
@@ -5867,6 +6514,7 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
     } else if (session.kind === "connecting") {
       // Same split-message rule as the WS handler: forward live to the
       // in-flight attempt and keep a replay copy for ProxyIP retry.
+      if (!budget.add(chunk.length)) return close();
       pending.push(chunk); pendingBytes += chunk.length;
       if (pendingBytes > MAX_UDP_BUFFER) return close();
       session.replay = concatBytes(session.replay, chunk);
@@ -5874,8 +6522,9 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
       // Forward live to every in-flight attempt (one in sequential
       // mode, several while raceDial is racing); replay copy above
       // covers attempts that have not started yet.
+      const targets = [...session.activeWriters]; // arrival-time capture, no duplicate to later attempts
       session.writeChain = session.writeChain.then(async () => {
-        for (const up of [...session.activeWriters]) {
+        for (const up of targets) {
           try { await up.writer.write(chunk); } catch (e) {}
         }
       }).catch(() => {});
@@ -5902,18 +6551,20 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
     retryState.replay = session.replay;
     if (!isRetry && isLocal204Dest(cfg, parsed) &&
         await waitLocal204(() => session.replay, () => closed)) {
-      if (protocol === "vless")
+      if (protocol === "vless" && !ackSent)
         onDownstream(concatBytes(new Uint8Array([parsed.version, 0]), LOCAL204_RESPONSE));
+      else if (protocol === "vless") onDownstream(LOCAL204_RESPONSE);
       else onDownstream(LOCAL204_RESPONSE);
       return close();
     }
     const planner = makeAttemptPlanner(cfg, parsed, () => session.replay, ctx);
     if (planner.fatal) throw new Error(planner.fatal);
     const sendDown = (value) => {
-      if (!closed && value && value.length) { retryState.sent += value.length; onDownstream(value); }
+      if (closed || !value || !value.length) return;
+      if (!budget.add(value.length)) return close();
+      retryState.sent += value.length; onDownstream(value);
     };
-    // VLESS response header merges into the first downstream chunk
-    // inside pumpDownstream (no separate header frame).
+    // VLESS ack already sent at header parse (see feed).
     const dialed = await dialUpstream(cfg, parsed, session, {
       planner, isClosed: () => closed,
     });
@@ -5932,7 +6583,7 @@ function makeTunnel(cfg, onDownstream, onClose, ctx) {
       start(parsed, true).catch(() => close());
     };
     pumpDownstream(dialed.up, dialed.first, dialed.firstRead, sendDown,
-      protocol === "vless" ? new Uint8Array([parsed.version, 0]) : null,
+      protocol === "vless" && !ackSent ? new Uint8Array([parsed.version, 0]) : null,
       onDownstream.queuedBytes || null)
           .catch(() => {})
           .finally(() => {
@@ -6354,49 +7005,49 @@ setFx(on);
 const PANEL_EXTRA = `<script>
 (function(){
 setTimeout(function(){document.querySelectorAll("button").forEach(function(b){if(b.textContent.indexOf("保存全部")>=0&&b.parentElement)b.parentElement.classList.add("sticky-save")})},300);
-var CHK=[["fakeAliveBreaker","假活熔断"],["subSignEnabled","签名订阅"],
-["randomPathEnabled","随机路径"],["tlsFragmentEnabled","TLS分片"],
+var CHK=[["fakeAliveBreaker","假活熔断（默认开）"],["subSignEnabled","签名订阅"],
+["randomPathEnabled","随机路径"],["tlsFragmentEnabled","TLS分片（默认开）"],
 ["socks5ForceEnabled","强制SOCKS5"],["local204Enabled","本地204"],
-["httpConnectEnabled","HTTP CONNECT"],["chainEnabled","链式代理"],
+["httpConnectEnabled","HTTP CONNECT"],["chainEnabled","自定义链式出站"],
 ["chainFallbackDirect","链式回退直连"],["proxyIpTxtEnabled","ProxyIP缓存"],
 ["raceDial","竞速拨号"],["upBatch","上行合包"],["xhttpPadding","XHTTP填充"],["xhttpXmux","XHTTP复用"]];
 var TXT=[["subSignSecret","签名密钥","password","留空自动生成"],
-["subSignTtlHours","有效期(小时)","number","如 24"],["randomPathSalt","路径盐值","text","任意字符串，改后路径变"],
+["subSignTtlHours","有效期(小时)","number","默认 720（30天）"],["randomPathSalt","路径盐值","text","任意字符串，改后路径变"],
 ["fp","TLS指纹","text","默认 chrome（与全节点ECH组合）/safari/firefox/edge/ios/android/randomized，留空不写"],
 ["tlsFragmentPackets","分片对象","text","tlshello=只拆ClientHello，或 1-3=前几包"],["tlsFragmentLength","分片长度(字节)","text","如 100-200"],
 ["tlsFragmentInterval","分片间隔(ms)","text","如 5-10"],
 ["socks5ForceDomains","强制域名","text","每行/逗号一个域名，*.example.com"],
 ["local204Hosts","204主机","text","如 www.gstatic.com"],
-["httpConnectProxy","CONNECT代理","password","http://user:pass@host:port"],
+["httpConnectProxy","CONNECT出站","password","http://user:pass@host:port"],
 ["chainProfiles","链式档案","textarea","每行 id|type|value，如 jp1|socks5|socks5://user:pass@host:port"],
-["chainNodeRules","链式规则","textarea","每行 域名=档案id，如 *.example.com=jp1"],
+["chainNodeRules","链式规则（按节点地址）","textarea","每行 节点地址=档案id，如 *.example.com=jp1；匹配节点地址，非访问域名"],
 ["proxyIpTxtUrl","TXT地址","text","https://…/proxyip.txt"],
-["proxyIpTxtMode","缓存模式","text","merge 合并 / replace 替换"],
-["proxyIpTxtTtlSec","缓存有效期(秒)","number","60-86400"]];
+["proxyIpTxtMode","缓存模式","text","merge=合并（默认）/ replace=替换，填错按 merge"],
+["proxyIpTxtTtlSec","缓存有效期(秒)","number","默认 3600，范围 60-86400"]];
 var chkMap={},txtMap={};CHK.forEach(function(c){chkMap[c[0]]=c});TXT.forEach(function(t){txtMap[t[0]]=t});
 var sty=document.createElement("style");sty.textContent=".sticky-save{position:sticky;bottom:10px;z-index:40;background:rgba(4,16,31,.94);border:1px solid rgba(96,165,250,.35);border-radius:14px;padding:10px;box-shadow:0 14px 40px rgba(0,0,0,.45)}"+
 
 "#outboundCard .ob-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:100%;box-sizing:border-box;align-items:stretch}"+
 "#outboundCard .ob-col{display:contents}"+
 "#outboundCard .ob-group{display:flex;flex-direction:column;border:1px solid rgba(96,165,250,.18);border-radius:12px;padding:12px;min-width:0;height:100%;box-sizing:border-box}"+
-"#outboundCard .ob-title{height:18px;line-height:18px;font-size:12px;font-weight:700;letter-spacing:.12em;color:#7dd3fc;margin:0 0 10px}"+
+"#outboundCard .ob-title{height:20px;line-height:20px;font-size:13.5px;font-weight:700;letter-spacing:.04em;color:#7dd3fc;margin:0 0 10px}"+
 "#outboundCard .ob-chks{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:30px;gap:6px 12px;margin-bottom:10px;align-content:start}"+
 "#outboundCard .ob-col>.ob-group:first-child .ob-chks{min-height:102px}"+
 "#outboundCard .ob-col>.ob-group:last-child .ob-chks,#outboundCard .ob-sign-wrap .ob-chks{min-height:30px}"+
 "#outboundCard .ob-chks label.chk{display:flex;align-items:center;gap:7px;height:30px;line-height:30px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
 "#outboundCard .ob-chks input[type=checkbox]{width:16px;height:16px;flex:0 0 16px;margin:0}"+
-"#outboundCard .ob-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;flex:1;align-content:start}"+
+"#outboundCard .ob-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;flex:1;align-content:start}"+"#outboundCard .ob-fields .ob-field:has(#socks5ForceDomains),#outboundCard .ob-fields .ob-field:has(#local204Hosts),#outboundCard .ob-fields .ob-field:has(#httpConnectProxy){grid-column:1/-1}"+
 "#outboundCard .ob-field{min-width:0}#outboundCard .ob-field.wide{grid-column:1/-1}"+
-"#outboundCard .ob-field label{display:block;height:18px;line-height:18px;margin:0 0 4px;font-size:12.5px;color:#93a7c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
+"#outboundCard .ob-field label{display:block;height:21px;line-height:21px;margin:0 0 4px;font-size:13.5px;font-weight:600;color:#93a7c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
 "#outboundCard .ob-field input,#outboundCard .ob-field textarea{width:100%;height:38px;max-width:100%;box-sizing:border-box;margin:0}"+
 "#outboundCard .ob-field textarea{min-height:38px;resize:vertical}"+
 "#outboundCard #chainProfiles,#outboundCard #chainNodeRules{height:38px;min-height:38px;line-height:1.4;padding-top:8px;padding-bottom:8px;resize:vertical}"+
 "#outboundCard .ob-sign-wrap{margin-top:12px}"+
 "#outboundCard .ob-sign-wrap .ob-fields{flex:none}"+
 "#outboundCard .ob-sign-row{display:flex;width:100%;max-width:100%;box-sizing:border-box;margin-top:12px}"+
-"#outboundCard .ob-sign-row button{flex:1;width:100%;height:38px;margin:0}"+
+"#outboundCard .ob-sign-row button{flex:none;width:auto;height:auto;margin:0}"+
 "#outboundCard .ob-sign-out{width:100%;max-width:100%;box-sizing:border-box;margin-top:8px;overflow-wrap:anywhere}"+\n".subinfo{max-width:100%;box-sizing:border-box;overflow:visible}"+
-".sub-row code{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-all}"+\n".cfg-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr));gap:6px;max-width:100%;box-sizing:border-box;margin-top:8px}"+\n".cfg-chip{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;box-sizing:border-box;padding:5px 9px;border:1px solid rgba(96,165,250,.18);border-radius:8px;background:rgba(8,25,47,.45);font-size:12.5px;line-height:1.5}"+\n".cfg-chip b{font-weight:600;color:#cfe6ff;white-space:nowrap}.cfg-chip i{font-style:normal;color:#7dd3fc;overflow-wrap:anywhere;text-align:right}"+\n".cfg-chip.wide{grid-column:1/-1;justify-content:flex-start}.cfg-chip.wide i{white-space:normal;overflow-wrap:anywhere;word-break:break-all;min-width:0}"+\n"@media(max-width:640px){.cfg-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}"+
+".sub-row code{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-all}"+\n".cfg-chip b{font-weight:600;font-size:13px;color:#cfe6ff;white-space:nowrap}.cfg-chip i{font-style:normal;color:#7dd3fc;overflow-wrap:anywhere;text-align:right}"+\n".cfg-chip.wide{grid-column:1/-1;justify-content:flex-start}.cfg-chip.wide i{white-space:normal;overflow-wrap:anywhere;word-break:break-all;min-width:0}"+\n"@media(max-width:640px){.cfg-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}"+
 "@media(max-width:900px){#outboundCard .ob-grid{grid-template-columns:1fr}#outboundCard .ob-col{grid-template-rows:auto auto;height:auto}#outboundCard .ob-group{height:auto}#outboundCard .ob-col>.ob-group:first-child .ob-chks{min-height:0}}@media(max-width:640px){#outboundCard .ob-fields{grid-template-columns:1fr}#outboundCard .ob-chks{grid-template-columns:1fr 1fr}}";
 document.head.appendChild(sty);
 var card=document.createElement("section");card.className="card adv";
@@ -6429,14 +7080,14 @@ obGroup("出站",["fakeAliveBreaker","socks5ForceEnabled","local204Enabled","htt
 ["socks5ForceDomains","local204Hosts","httpConnectProxy"],obLeft,1);
 obGroup("传输形态",["randomPathEnabled","tlsFragmentEnabled","xhttpPadding","xhttpXmux"],
 ["randomPathSalt","fp","tlsFragmentPackets","tlsFragmentLength","tlsFragmentInterval"],obRight,2);
-obGroup("链式代理",["chainEnabled","chainFallbackDirect"],
+obGroup("自定义链式出站",["chainEnabled","chainFallbackDirect"],
 ["chainProfiles","chainNodeRules"],obLeft,3);
 obGroup("ProxyIP 缓存",["proxyIpTxtEnabled"],
 ["proxyIpTxtUrl","proxyIpTxtMode","proxyIpTxtTtlSec"],obRight,4);
 var signWrap=document.createElement("div");signWrap.className="ob-sign-wrap";card.appendChild(signWrap);
 var signGroup=obGroup("签名订阅",["subSignEnabled"],["subSignSecret","subSignTtlHours"],signWrap);
 var signNote=document.createElement("p");signNote.className="note";
-signNote.textContent="点「生成签名链接」即可：自动开启、密钥留空自动生成并保存，无需先点保存全部。注意：订阅正文节点含 UUID，链接勿外发；配置管理里设独立管理口令并开严格模式后，泄露的 UUID 也进不了面板。";
+signNote.textContent="点「生成签名链接」自动开启并保存。⚠️ 订阅含 UUID，链接勿外发。";
 signGroup.appendChild(signNote);
 var secEl=document.getElementById("subSignSecret");
 if(secEl)secEl.placeholder="留空自动生成";
@@ -6457,7 +7108,7 @@ hlab.appendChild(hinp);
 hlab.appendChild(document.createTextNode("家宽链式订阅（CLASH 家宽）"));
 homeSec.appendChild(hlab);
 var hnote=document.createElement("p");hnote.className="note";
-hnote.textContent="开启并保存后，客户端列表多「CLASH 家宽」：CF 节点带路，出口换成日本、韩国等地的家庭宽带。需 Clash Meta 内核 1.19.25 以上（Clash Verge Rev、FlClash、CMFA 均可）。节点为网友共享，时不时会掉，订阅里会自动换。志愿者能看到目标与明文流量，只适合低敏感场景。";
+hnote.textContent="开启后点「保存全部」，客户端多「CLASH 家宽」入口，用该订阅导入（普通 Clash 订阅不变）；出口走日韩等家庭宽带；需 Clash Meta 内核 ≥1.19.25，节点为共享可能掉线，志愿者可见目标与明文流量，仅低敏感场景。";
 homeSec.appendChild(hnote);
 var cfgEl=document.querySelector('.card [data-i18n="config"]');
 var cfgCard=cfgEl?cfgEl.closest(".card"):null;
@@ -6477,13 +7128,21 @@ admSec.appendChild(admInp);
 var admCur=document.createElement("input");admCur.type="password";admCur.id="currentAdminPass";
 admCur.placeholder="当前管理口令（改口令/关严格时填）";admCur.autocomplete="current-password";
 admSec.appendChild(admCur);
-var admChkLab=document.createElement("label");admChkLab.className="chk";
-var admChk=document.createElement("input");admChk.type="checkbox";admChk.id="adminStrictToggle";
-admChkLab.appendChild(admChk);
-admChkLab.appendChild(document.createTextNode("严格模式：关闭旧 UUID 入口"));
-admSec.appendChild(admChkLab);
+var admChk=document.createElement("input");admChk.type="checkbox";admChk.id="adminStrictToggle";admChk.style.display="none";
+admSec.appendChild(admChk);
+var admSeg=document.createElement("div");admSeg.className="row";admSeg.style.margin="8px 0";
+var admSegStd=document.createElement("button");admSegStd.type="button";admSegStd.className="ghost";admSegStd.textContent="非严格模式";
+var admSegStrict=document.createElement("button");admSegStrict.type="button";admSegStrict.className="ghost";admSegStrict.textContent="严格模式";
+admSeg.appendChild(admSegStd);admSeg.appendChild(admSegStrict);admSec.appendChild(admSeg);
+function admSegPaint(){var on=!!admChk.checked;
+  admSegStrict.style.cssText=on?"background:rgba(34,211,238,.35);color:#fff;box-shadow:0 0 16px rgba(34,211,238,.7)":"";
+  admSegStd.style.cssText=!on?"background:rgba(34,211,238,.35);color:#fff;box-shadow:0 0 16px rgba(34,211,238,.7)":"";}
+function admSegPick(strict){if(!!admChk.checked===strict)return;
+  admChk.checked=strict;admDirty=true;admSegPaint();admBtn.click();}
+admSegStd.addEventListener("click",function(){admSegPick(false);});
+admSegStrict.addEventListener("click",function(){admSegPick(true);});
 var admNote=document.createElement("p");admNote.className="note";admNote.id="adminPassNote";
-admNote.textContent="设置口令后，在首页输入口令进入 /admin。未开严格模式前，旧 UUID 入口照常可用，不会锁死；开启严格模式后，订阅里泄露的 UUID 也进不了面板。";
+admNote.textContent="首页输口令进 /admin；开严格模式后旧 UUID 入口关闭，不会锁死。";
 admSec.appendChild(admNote);
 var admBtn=document.createElement("button");admBtn.type="button";admBtn.textContent="设置管理口令";
 admSec.appendChild(admBtn);
@@ -6492,9 +7151,9 @@ var admDirty=false;
 admChk.addEventListener("change",function(){admDirty=true;});
 function syncAdminSec(){
   if(!window.cfg||!cfg.kvBound&&cfg.adminStrict===undefined)return;
-  if(!admDirty)admChk.checked=!!cfg.adminStrict;
+  if(!admDirty)admChk.checked=!!cfg.adminStrict;admSegPaint();
   admNote.textContent=(cfg.hasAdminPass?"已设置独立管理口令。":"尚未设置独立管理口令。")
-    +(cfg.adminStrict?"严格模式已开：旧 UUID 入口已关闭，首页输口令进 /admin。":"未开严格模式：旧 UUID 入口照常可用，不会锁死；开启后订阅泄露的 UUID 也进不了面板。");
+    +(cfg.adminStrict?"当前严格模式：只有独立管理口令能进，首页输口令进 /admin。":"当前非严格模式：只有 UUID 入口能进。");
 }
 // A-batch: no 800ms poll (it rolled back the strict tick before
 // the user could submit). Sync on load + after a successful save.
@@ -6502,14 +7161,14 @@ admBtn.addEventListener("click",async function(){
   if(typeof loaded!=="undefined"&&!loaded){msg("配置未加载完成，已阻止设置口令");return;}
   var pass=admInp.value.trim();
   if(admChk.checked&&!pass&&!(window.cfg&&cfg.hasAdminPass)){msg("先设置管理口令，再开启严格模式");return;}
-  if(admChk.checked&&!confirm("开启严格模式后，旧 UUID 入口立即关闭，只能在首页输管理口令进 /admin。确认？"))return;
+  if(admChk.checked&&!confirm("切到严格模式后，UUID 入口立即关闭，只能首页输口令进 /admin。确认？"))return;
   admBtn.disabled=true;
   try{
     var d=await apiJson("/api/admin/pass",{passcode:pass,currentPasscode:admCur.value.trim(),strict:admChk.checked},{timeout:15000});
     if(d&&d.ok){admInp.value="";admCur.value="";
       if(d.cfgRev){_baseRev=d.cfgRev;if(window.cfg)cfg.cfgRev=d.cfgRev;}
       if(window.cfg){cfg.hasAdminPass=d.hasAdminPass;cfg.adminStrict=d.adminStrict;}
-      admDirty=false;syncAdminSec();msg(d.adminStrict?"严格模式已开，旧入口已关闭":"管理口令已保存");}
+      admDirty=false;syncAdminSec();msg(d.adminStrict?"已切严格模式，UUID 入口已关闭":"管理口令已保存");}
     else msg("设置管理口令失败");
   }catch(e){msg("设置管理口令失败："+e.message);}
   finally{admBtn.disabled=!(typeof loaded!=="undefined"&&loaded);}
@@ -6625,8 +7284,8 @@ seamStyle.textContent=
 "@keyframes seamGlowOpen{0%,18%{transform:translateX(-50%) scaleX(.02);opacity:0}45%{opacity:1}100%{transform:translateX(-50%) scaleX(1);opacity:0}}"+
 "@keyframes seamCoreClose{0%{transform:translateX(-50%) scaleY(1) scaleX(3);opacity:0}35%{opacity:1}100%{transform:translateX(-50%) scaleY(0);opacity:0}}"+
 "@keyframes seamGlowClose{0%{transform:translateX(-50%) scaleX(1);opacity:0}40%{opacity:.9}100%{transform:translateX(-50%) scaleX(.02);opacity:0}}"+
-"body.mode-anim-adv .adv,body.mode-anim-adv .advonly,body.mode-anim-adv .hud-nav.adv-nav{animation:seamReveal .55s cubic-bezier(.2,.8,.2,1) both}"+
-"@keyframes seamReveal{from{opacity:0;transform:translateX(14px);filter:blur(3px)}to{opacity:1;transform:none;filter:none}}"+
+"body.mode-anim-adv .adv,body.mode-anim-adv .advonly,body.mode-anim-adv .hud-nav.adv-nav{animation:advIn .8s both}"+
+"#modeSeam{display:none!important}"+
 "body.mode-anim-std .adv,body.mode-anim-std .advonly,body.mode-anim-std .hud-nav.adv-nav{animation:seamConceal .2s ease-in both}"+
 "@keyframes seamConceal{to{opacity:0;transform:translateX(10px);filter:blur(2px)}}"+
 "@media(prefers-reduced-motion:reduce){#modeSeam{display:none}body.mode-anim-adv .adv,body.mode-anim-adv .advonly,body.mode-anim-std .adv,body.mode-anim-std .advonly{animation:none}}";
@@ -6654,25 +7313,25 @@ if(typeof origToggleMode==="function"){
       origToggleMode();
       var i=0;
       document.querySelectorAll(".adv,.advonly").forEach(function(el){
-        if(el.offsetParent!==null&&i<8){el.style.animationDelay=(i*45)+"ms";i++;}
+        if(el.offsetParent!==null&&i<8){el.style.animationDelay=(i*60)+"ms";i++;}
       });
-      document.body.classList.add("mode-anim-adv");
+      document.body.classList.add("mode-anim-adv");document.querySelectorAll(".card").forEach(function(c,i){c.style.setProperty("--advd",(i*70)+"ms")});document.body.classList.remove("mode-anim");void document.body.offsetWidth;document.body.classList.add("mode-anim");setTimeout(function(){document.body.classList.remove("mode-anim")},1800);
       seam.classList.add("open");
       setTimeout(function(){
         document.querySelectorAll(".adv,.advonly").forEach(function(el){el.style.animationDelay="";});
         finish();
-      },660);
+      },1500);
     }else{
-      document.body.classList.add("mode-anim-std");
+      document.body.classList.add("mode-anim-std");document.querySelectorAll(".card").forEach(function(c,i){c.style.setProperty("--advd",(i*50)+"ms")});document.body.classList.remove("mode-anim-rev");void document.body.offsetWidth;document.body.classList.add("mode-anim-rev");setTimeout(function(){document.body.classList.remove("mode-anim-rev")},1600);
       seam.classList.add("close");
-      setTimeout(function(){origToggleMode();finish();},210);
+      setTimeout(function(){origToggleMode();finish();},750);
     }
   };
 }
 })();
 </scr`+`ipt>`;
 
-const ADMIN_HTML = "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<title>CFPulse 订阅管理</title><script>try{document.documentElement.classList.add(localStorage.getItem(\"panelMode\")===\"advanced\"?\"pre-adv\":\"pre-std\")}catch(e){document.documentElement.classList.add(\"pre-std\")}</script>\n<style>\n:root{color-scheme:dark}\n*{box-sizing:border-box}\nhtml{scroll-behavior:smooth}\nbody{margin:0;min-height:100vh;color:var(--tx);font:15px/1.65 -apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background-attachment:fixed}\n.top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;border:1px solid var(--line);backdrop-filter:blur(10px)}\nh1{margin:0;color:transparent}\n.sub{max-width:760px}\n.card{border:1px solid var(--line);backdrop-filter:blur(10px)}\nh2{padding-left:12px;position:relative}\nh2:before{left:0;top:3px;bottom:3px;border-radius:4px}\n.grid{display:grid}\n.kv{word-break:break-all}\n.kv b{display:block;font-weight:500}\nlabel{display:block}\ninput[type=text],input[type=number],input[type=password],textarea,select{width:100%;border:1px solid rgba(96,165,250,.24);color:var(--tx);font:inherit;outline:none;transition:border-color .15s,box-shadow .15s}\ntextarea{resize:vertical}\n.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}\n.chk{display:flex;gap:9px;align-items:center;color:var(--tx);border:1px solid rgba(96,165,250,.16);cursor:pointer}\n.chk:hover{border-color:rgba(103,232,249,.4)}\n.chk input{width:17px;height:17px;accent-color:var(--ac);flex:none}\nbutton{color:#fff;border:0;font:inherit;cursor:pointer;transition:transform .12s,filter .12s}\nbutton:hover{filter:brightness(1.12)}\nbutton:active{transform:translateY(1px)}\nbutton.ghost{box-shadow:none;font-weight:500}\nbutton.danger{background:linear-gradient(135deg,#dc2626,#f43f5e);box-shadow:0 8px 22px rgba(220,38,38,.3)}\n.note{color:var(--mu)}\ntable{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}\ntd,th{border-bottom:1px solid rgba(96,165,250,.16);text-align:left;word-break:break-all}\nth{font-weight:500}\n.ok{color:var(--ok)}\n.bad{color:var(--bad)}\n#msg{position:fixed;left:50%;transform:translateX(-50%);background:rgba(4,20,38,.96);border:1px solid rgba(103,232,249,.45);display:none;z-index:9;box-shadow:0 14px 40px rgba(0,0,0,.45)}\n.bar{border-top:1px solid var(--line);display:flex;z-index:8}\ncode{word-break:break-all;padding:1px 6px;font-size:13px}\n.adv{display:none}\nbody.advanced .adv{display:block}\nlabel.adv,textarea.adv{display:none}\nbody.advanced label.adv,body.advanced textarea.adv{display:block}\n.clients{display:grid}\n.clients button.on{border-color:var(--ac2);color:#a5f3fc;background:rgba(34,211,238,.16);box-shadow:0 0 0 1px var(--ac2) inset}\n.subinfo{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(8,25,47,.55)}\n.subinfo code{color:#a5f3fc}\n.subinfo-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}\n.foot{text-align:center;color:var(--mu);font-size:13px}\n.foot a{color:#7dd3fc;text-decoration:none;margin:0 10px}\ndetails.fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}\ndetails.fold>summary::-webkit-details-marker{display:none}\ndetails.fold>summary:before{border-radius:4px;flex:none}\ndetails.fold>summary:after{font-weight:500}\n@media(max-width:1100px){\n.bar{justify-content:stretch}\n.bar button{flex:1;padding:11px 6px}\n}\n/* HOLOGRAPHIC HUD v7: deep-space console, corner brackets, left rail, pulse monitor */\n:root{--theme-bg:radial-gradient(900px 520px at 70% -10%,rgba(14,165,233,.16),transparent 60%),radial-gradient(700px 600px at 0% 110%,rgba(34,211,238,.08),transparent 60%),linear-gradient(160deg,#01040a 0%,#020a18 55%,#01060f 100%);--line:rgba(56,189,248,.32);--tx:#e6f4ff;--mu:#7d94b3;--ac:#0ea5e9;--ac2:#22d3ee;--ok:#34d399;--bad:#fb7185}\nbody{background:var(--theme-bg);background-attachment:fixed}\nbody:before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;background-image:linear-gradient(rgba(56,189,248,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.045) 1px,transparent 1px),repeating-linear-gradient(0deg,rgba(125,211,252,.022) 0 1px,transparent 1px 4px);background-size:38px 38px,38px 38px,100% 4px}\nbody:after{content:'';position:fixed;inset:10px;pointer-events:none;z-index:6;border:1px solid rgba(56,189,248,.16)}\n@keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(34,211,238,.55)}70%{box-shadow:0 0 0 14px rgba(34,211,238,0)}100%{box-shadow:0 0 0 0 rgba(34,211,238,0)}}\n@keyframes hudBlink{0%,100%{opacity:1}50%{opacity:.25}}\n@keyframes hudDash{to{stroke-dashoffset:-240}}\n.hud-rail{position:fixed;left:0;top:0;bottom:0;width:184px;z-index:7;flex-direction:column;padding:24px 16px 20px;border-right:1px solid rgba(56,189,248,.28);background:var(--theme-bg);background-attachment:fixed;box-shadow:12px 0 40px rgba(0,0,0,.45)}\n.hud-logo{font-family:var(--mono);font-size:25px;font-weight:700;letter-spacing:.04em;color:#f0faff;display:flex;border-bottom:1px solid rgba(56,189,248,.22);white-space:nowrap}\n.hud-logo:before{color:var(--ac2);font-size:22px;text-shadow:0 0 14px rgba(34,211,238,.9)}\n.hud-logo span{font-size:8.5px;font-weight:500;letter-spacing:.16em;color:#38bdf8;white-space:nowrap}\n.hud-rail nav{display:flex;flex-direction:column;gap:6px;margin-top:20px}\n.hud-nav{all:unset;box-sizing:border-box;cursor:pointer;background:rgba(8,47,95,.18);box-shadow:none;color:#a9c3de;border:1px solid transparent;border-left:2px solid transparent;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));transition:all .15s}\n.hud-nav:hover{color:#e0f2fe;background:rgba(10,60,110,.22)}\n.hud-nav.on{color:#ecfeff;background:linear-gradient(90deg,rgba(8,90,140,.25),rgba(8,47,95,.16));border-color:rgba(56,189,248,.45);border-left-color:var(--ac2);box-shadow:none}\n.wrap{position:relative;z-index:1}\n.top{position:relative;border-radius:6px;gap:20px;border-color:rgba(56,189,248,.4);background:linear-gradient(120deg,rgba(4,24,46,.92),rgba(2,10,22,.88));box-shadow:0 0 0 1px rgba(34,211,238,.06),0 18px 50px rgba(0,0,0,.5),0 0 42px rgba(14,165,233,.12)}\n.top:before,.card:before{content:'';position:absolute;left:-1px;top:-1px;width:16px;height:16px;border-left:2px solid var(--ac2);border-top:2px solid var(--ac2);pointer-events:none}\n.top:after,.card:after{content:'';position:absolute;right:-1px;bottom:-1px;width:16px;height:16px;border-right:2px solid var(--ac2);border-bottom:2px solid var(--ac2);pointer-events:none}\nh1{display:flex;align-items:center;gap:14px;background:linear-gradient(90deg,#ffffff,#a5f3fc 60%,#38bdf8);-webkit-background-clip:text;background-clip:text}\nh1:before{content:'';width:11px;height:11px;flex:none;background:var(--ac2);transform:rotate(45deg);box-shadow:0 0 14px rgba(34,211,238,.95);animation:pulseRing 2.4s ease-out infinite}\n.sub{margin-top:7px}\n.pulse-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}\n.pulse-strip span{position:relative;padding:15px 18px 13px;border-radius:6px;border:1px solid rgba(56,189,248,.34);background:linear-gradient(160deg,rgba(4,24,46,.9),rgba(2,10,22,.88));color:#9fc6e8;font-size:12.5px;letter-spacing:.08em;box-shadow:inset 0 0 24px rgba(14,165,233,.07)}\n.pulse-strip span:before{content:'';position:absolute;left:-1px;top:-1px;width:12px;height:12px;border-left:2px solid var(--ac2);border-top:2px solid var(--ac2)}\n.pulse-strip b{display:block;font-size:24px;line-height:1.15;color:#f0faff;text-shadow:0 0 16px rgba(34,211,238,.55)}\n.card{position:relative;border-radius:6px;border-color:rgba(56,189,248,.3);background:linear-gradient(165deg,rgba(4,20,40,.9),rgba(2,9,20,.88));box-shadow:0 16px 44px rgba(0,0,0,.46),inset 0 0 30px rgba(14,165,233,.05);transition:border-color .18s,box-shadow .18s}\n.card:hover{border-color:rgba(103,232,249,.55);box-shadow:0 18px 48px rgba(0,0,0,.5),0 0 30px rgba(34,211,238,.14)}\nh2{text-transform:uppercase;color:#a5f3fc;margin:0 0 16px;padding:0 0 10px;border-bottom:1px solid rgba(56,189,248,.2);display:flex;align-items:center;gap:10px}\nh2:before{content:'';display:none;position:static;width:auto;background:none;color:var(--ac2);text-shadow:0 0 10px rgba(34,211,238,.8)}\n.grid{grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}\n.kv{padding:11px 13px;border-radius:4px;border:1px solid rgba(96,165,250,.16);box-shadow:none;background:rgba(1,8,18,.82);font-size:13.5px}\n.kv b{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#38bdf8;margin-bottom:4px}\nlabel{margin:15px 0 6px}\ninput[type=text],input[type=number],input[type=password],textarea,select{padding:10px 12px;border-radius:4px;font-size:14px;background:rgba(1,7,16,.92);border-color:rgba(56,189,248,.3)}\ninput:focus,textarea:focus,select:focus{border-color:var(--ac2);box-shadow:0 0 0 1px rgba(34,211,238,.55),0 0 18px rgba(34,211,238,.22)}\ntextarea{min-height:76px}\n.chk{padding:10px 13px;margin:7px 0;border-radius:4px;background:rgba(1,9,20,.66)}\n.chk:has(input:checked){border-color:rgba(34,211,238,.65);background:rgba(6,44,70,.55);box-shadow:inset 0 0 18px rgba(14,165,233,.12)}\nbutton{padding:10px 20px;border-radius:4px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));background:linear-gradient(120deg,#0369a1,#06b6d4 60%,#2563eb);box-shadow:0 0 22px rgba(34,211,238,.32);font-family:var(--mono)}\nbutton.ghost{background:rgba(2,14,28,.8);border:1px solid rgba(56,189,248,.42);color:#bae6fd}\nbutton.ghost:hover{border-color:var(--ac2);color:#ecfeff;box-shadow:0 0 16px rgba(34,211,238,.25)}\nbutton.small{padding:8px 15px;border-radius:4px;font-size:12.5px}\n.clients{gap:9px}\n.note{font-size:12.5px;line-height:1.7}\nth{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#38bdf8}\ntd,th{padding:9px 8px}\ncode{border-radius:3px;background:rgba(8,47,73,.7);color:#a5f3fc;font-family:var(--mono)}\n.bar{border-radius:6px}\n#msg{border-radius:6px;font-family:var(--mono)}\ndetails.fold{padding:0}\ndetails.fold>summary{text-transform:uppercase;color:#a5f3fc}\ndetails.fold>summary:before{content:'';display:none;width:auto;height:auto;background:none;color:var(--ac2)}\ndetails.fold>*:not(summary){margin-left:24px;margin-right:24px}\ndetails.fold>*:last-child{margin-bottom:20px}\n.foot{margin:28px 0 6px;font-family:var(--mono);letter-spacing:.14em}\n::-webkit-scrollbar{width:10px;height:10px}\n::-webkit-scrollbar-track{background:#01060f}\n::-webkit-scrollbar-thumb{background:rgba(14,116,164,.65);border:2px solid #01060f;border-radius:6px}\n@media(max-width:1100px){\n.bar{left:50%}\n}\n@media(max-width:1100px){\n.wrap{padding:20px 16px 140px}\n.top{padding:22px 20px}\nh1{font-size:24px}\n.card{padding:20px 18px 17px}\ndetails.fold>summary{padding:17px 18px}\ndetails.fold>*:not(summary){margin-left:18px;margin-right:18px}\n.pulse-strip{grid-template-columns:repeat(2,1fr)}\n.bar{flex-wrap:wrap;border-radius:6px}\n}\n/* fixed-in-flow action bar (not floating) + node list */\n.bar{position:static;left:auto;right:auto;bottom:auto;transform:none;flex-wrap:wrap}\nbody{padding-bottom:0}\n/* SINGLE COLUMN + LEFT NAV v9 */\n/* compact action bar v10: small, right-aligned with content column, in-flow */\n.bar{max-width:940px;padding:0;background:transparent;border:0;box-shadow:none;backdrop-filter:none;justify-content:flex-end!important;gap:8px}\n.bar button{flex:none;padding:6px 14px;line-height:1.5;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px));box-shadow:none}\n.bar button.ghost{background:rgba(2,14,28,.55);border:1px solid rgba(56,189,248,.32);color:#a8c6e2}\n.bar button.danger{background:transparent;border:1px solid rgba(251,113,133,.38);color:#fda4af}\n.bar button.danger:hover{background:rgba(251,113,133,.12);color:#fecdd3}\n.bar button:not(.ghost):not(.danger):not(.hud-nav){box-shadow:0 6px 18px rgba(34,211,238,.22)}\n#msg{bottom:24px;padding:8px 14px;font-size:13px}\n@media(max-width:1100px){\n.bar{justify-content:center!important}\n}\n@media(max-width:640px){\n.bar button{padding:6px 10px;font-size:12px}\n}\n/* WIKI SINGLE COLUMN v11: clients -> status -> config -> advanced */\n.wrap{max-width:920px;margin:0 auto;padding:24px 18px 40px}\n.top{padding:20px 22px}\n.stack{display:flex;flex-direction:column;gap:14px;margin-top:18px}\n.card{margin:0}\n.clients{grid-template-columns:repeat(5,1fr)}\n.bar{margin:16px auto 30px}\nbody.fx-off:before,body.fx-off:after{display:none}\nbody.fx-off *,body.fx-off *:before,body.fx-off *:after{animation:none!important;transition:none!important;box-shadow:none;text-shadow:none}\nbody.fx-off{background:#020a18}\n/* LEFT NAV + WIKI SINGLE COLUMN v12: rail restored, content stays 01->02->03->04 single column */\n.hud-rail{display:flex}\n.wrap{margin-left:max(184px,calc((100vw - 722px)/2));margin-right:auto}\n.card,details.fold{scroll-margin-top:18px}\n/* LOGO ALIGN + MOBILE v13: icon and CFPulse same row, subtitle one line; mobile top nav */\n.hud-logo{flex-direction:row;align-items:center;gap:10px;padding:2px 4px 18px}\n.hud-logo:before{content:none}\n.hud-ico{font-style:normal;flex:none;font-size:27px;line-height:1;color:var(--ac2);text-shadow:0 0 14px rgba(34,211,238,.9)}\n.hud-word{display:flex;flex-direction:column;gap:4px;min-width:0}\n.hud-word b{font-size:23px;line-height:1;white-space:nowrap}\n@media(max-width:1100px){\n.hud-rail{display:flex;flex-direction:row;align-items:center;left:0;right:0;top:0;bottom:auto;width:auto;border-right:0;border-bottom:1px solid rgba(56,189,248,.3);box-shadow:0 10px 30px rgba(0,0,0,.45)}\n.hud-logo{flex:none;border-bottom:0}\n.hud-rail nav{scrollbar-width:none;-webkit-overflow-scrolling:touch}\n.hud-rail nav::-webkit-scrollbar{display:none}\n.hud-nav{flex:none}\n.wrap{margin-left:auto;margin-right:auto;padding:78px 16px 36px}\n}\n@media(max-width:640px){\n.top{padding:16px 14px;border-radius:12px}\nh1{line-height:1.3}\n.sub{font-size:12px}\n.stack{gap:10px;margin-top:12px}\n.card{padding:14px 12px 12px;border-radius:12px}\ndetails.fold>summary{padding:14px 12px}\ndetails.fold>*:not(summary){margin-left:12px;margin-right:12px}\n.clients{grid-template-columns:repeat(2,1fr);gap:7px}\n.clients button{min-height:44px;padding:10px 6px}\n.pulse-strip{grid-template-columns:repeat(2,1fr)}\n.grid{grid-template-columns:repeat(2,1fr);gap:7px}\n.kv{padding:7px 8px;font-size:12.5px}\ninput[type=text],input[type=number],input[type=password],textarea,select{padding:10px;min-height:44px}\ntextarea{min-height:64px}\nbutton{min-height:42px}\n.chk{min-height:40px;align-items:center}\n.chk input{width:20px;height:20px;flex:none}\n.row{gap:8px}\n.subinfo{padding:11px 12px}\n.subinfo code{font-size:12px}\n.bar{justify-content:stretch!important;gap:7px}\n.bar button{padding:9px 4px;white-space:nowrap}\n#msg{left:12px;right:12px;bottom:16px;text-align:center}\n.hud-logo{padding-right:10px}\n}\n@media(max-width:380px){\n.grid{grid-template-columns:1fr}\nh1{font-size:19px}\n.bar button{font-size:11.5px}\n}\n/* PREFERRED MODE PANELS + ADVANCED GATE v14 */\nbody:not(.advanced) .advonly{display:none!important}\nbody:not(.advanced) .hud-nav.adv-nav{display:none!important}\n#modeHint{font-size:12px;color:var(--mu);white-space:nowrap}\n.pmode-desc{margin:8px 0 2px;padding:9px 12px;border:1px solid rgba(56,189,248,.35);border-left:3px solid var(--ac2);border-radius:8px;background:rgba(8,47,73,.45);font-size:13px}\n.pmode-panel[hidden]{display:none!important}\n/* GLOBAL TYPOGRAPHY v15: CJK UI + Latin display + mono data */\n:root{--font-ui:'HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC','Source Han Sans SC',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--font-display:'Segoe UI Variable Display','SF Pro Display',Inter,'HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI','Noto Sans SC',system-ui,sans-serif;--mono:'Cascadia Code','JetBrains Mono','SF Mono',ui-monospace,Menlo,Consolas,'HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',monospace}\nhtml{-webkit-text-size-adjust:100%;text-size-adjust:100%}\nbody{font-family:var(--font-ui);font-size:14.5px;line-height:1.68;letter-spacing:.01em;font-kerning:normal;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}\nbutton,input,select,textarea{font-family:var(--font-ui)}\ncode,pre,.subinfo code,.kv b{font-family:var(--mono);font-variant-numeric:tabular-nums}\nh1{font-family:var(--font-display);font-size:29px;font-weight:760;line-height:1.22;letter-spacing:.015em}\nh2{font-family:var(--font-ui);font-size:15px;font-weight:720;line-height:1.45;letter-spacing:.075em}\n.sub{font-size:13px;line-height:1.7;letter-spacing:.015em;color:#93aec9}\n.hud-logo,.hud-word b{font-family:var(--font-display)}\n.hud-word b{font-weight:760;letter-spacing:.025em}\n.hud-nav{font-family:var(--font-ui);font-size:13.5px;font-weight:560;line-height:1.5;letter-spacing:.025em}\nlabel{font-size:13px;font-weight:620;line-height:1.55;letter-spacing:.015em;color:#c9def2}\n.note,.pmode-desc{font-size:12.5px;line-height:1.68;letter-spacing:.012em;color:#91a9c4}\n.pmode-desc{color:#b9e4f7}\ninput[type=text],input[type=number],input[type=password],select{font-size:14px;line-height:1.55;letter-spacing:.01em}\ntextarea{font-family:var(--mono);font-size:13px;line-height:1.68;letter-spacing:0}\ninput::placeholder,textarea::placeholder{font-family:var(--font-ui);letter-spacing:.01em;color:#718da9}\nbutton{font-size:13.5px;font-weight:650;line-height:1.45;letter-spacing:.025em}\n.clients button{font-family:var(--font-display);font-size:13.5px;font-weight:680;letter-spacing:.018em}\n.chk{font-size:13.5px;font-weight:560;line-height:1.55;letter-spacing:.012em}\ndetails.fold>summary{font-family:var(--font-ui);font-size:15px;font-weight:690;line-height:1.5;letter-spacing:.025em}\n.pulse-strip b{font-family:var(--font-display);font-weight:760;letter-spacing:.02em;font-variant-numeric:tabular-nums}\n.pulse-strip span,.kv{line-height:1.62;letter-spacing:.012em}\n.subinfo{line-height:1.65;letter-spacing:.012em}\n.bar button{font-size:12.5px;font-weight:680;letter-spacing:.035em}\n#msg{font-weight:600;line-height:1.6;letter-spacing:.015em}\n::selection{background:rgba(34,211,238,.34);color:#fff}\n@media(max-width:640px){\nbody{font-size:14.5px;line-height:1.66}\nh1{font-size:21px;letter-spacing:.01em}\nh2{font-size:14.5px;letter-spacing:.055em}\n.clients button{font-size:13px}\ninput[type=text],input[type=number],input[type=password],textarea,select{font-size:16px}\ntextarea{font-size:15px}\n.bar button{font-size:12.5px}\n}\n/* FOLD INPUT OVERFLOW FIX v16: width:100% + side margins overflowed ProxyIP select/textarea */\n.stack,.card,details.fold{min-width:0;max-width:100%}\n.card input[type=text],.card input[type=number],.card input[type=password],.card textarea,.card select{max-width:100%;min-width:0}\ndetails.fold>*:not(summary){box-sizing:border-box;max-width:calc(100% - 48px)}\ndetails.fold>input[type=text],details.fold>input[type=number],details.fold>input[type=password],details.fold>textarea,details.fold>select,details.fold>table{width:calc(100% - 48px)!important;max-width:calc(100% - 48px)}\ndetails.fold label,details.fold .note{overflow-wrap:anywhere}\n@media(max-width:1100px){\ndetails.fold>*:not(summary){max-width:calc(100% - 36px)}\ndetails.fold>input[type=text],details.fold>input[type=number],details.fold>input[type=password],details.fold>textarea,details.fold>select,details.fold>table{width:calc(100% - 36px)!important;max-width:calc(100% - 36px)}\n}\n@media(max-width:640px){\ndetails.fold>*:not(summary){max-width:calc(100% - 24px)}\ndetails.fold>input[type=text],details.fold>input[type=number],details.fold>input[type=password],details.fold>textarea,details.fold>select,details.fold>table{width:calc(100% - 24px)!important;max-width:calc(100% - 24px)}\n}\n/* UI CONSISTENCY v17: one numbering scheme 01-13 nav=card, aligned titles, no overflow */\n.hud-rail nav{overflow-y:auto;min-height:0;padding-right:2px;scrollbar-width:thin}\n.hud-nav{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 11px}\n.nav-num{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.06em;color:#67e8f9;min-width:20px}\n.hud-nav.on .nav-num{color:#ecfeff}\n.card{padding:22px 24px 20px}\n.card h2,details.fold>summary{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;line-height:1.45;letter-spacing:.04em;color:#f0f7ff;text-transform:none}\n.card h2{margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid rgba(56,189,248,.2)}\n.card-num{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.06em;line-height:1.2;color:#67e8f9;border:1px solid rgba(56,189,248,.45);border-radius:4px;padding:5px 8px;background:rgba(8,47,73,.55);flex:none}\ndetails.fold>summary{padding:22px 24px}\ndetails.fold[open]>summary{padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(56,189,248,.2)}\ndetails.fold>summary:after{content:'▸';margin-left:auto;color:var(--mu);font-size:14px;flex:none}\ndetails.fold[open]>summary:after{content:'▾'}\n.pulse-strip{margin:0 0 14px}\n.top>div{min-width:0}\n.top .row{flex-wrap:wrap;min-width:0}\nh1{flex-wrap:wrap}\n.stack>*{min-width:0;max-width:100%}\n.grid>*{min-width:0}\n#latencytable,#sourcestable,#proxyiptable,#streamtable{overflow-x:auto;max-width:100%}\ncode,pre{overflow-wrap:anywhere}\nselect{text-overflow:ellipsis}\n.bar{width:min(884px,calc(100% - 36px));margin-left:calc(max(184px,(100vw - 722px)/2) + 18px);margin-right:auto}\n@media(max-width:1100px){\n.hud-nav{gap:7px}\n.bar{width:calc(100% - 32px);margin-left:auto;margin-right:auto}\n}\n@media(max-width:640px){\ndetails.fold[open]>summary{padding-bottom:10px;margin-bottom:12px}\n.card h2{margin-bottom:12px;padding-bottom:10px}\n.card-num{font-size:11px;padding:4px 7px}\n.bar{width:calc(100% - 20px)}\n}\n/* MOBILE DRAWER + TOAST v20: slim header, drawer nav, toast never off-screen */\n#navBtn{display:none}\n#navBackdrop{display:none}\nhtml,body{overflow-x:clip;max-width:100%}\n#msg{box-sizing:border-box;width:max-content;max-width:min(640px,calc(100vw - 24px));overflow-wrap:anywhere;word-break:break-word;text-align:center}\n.subinfo code{overflow-wrap:anywhere;word-break:break-all}\n.top .row{max-width:100%}\n.top select{max-width:100%}\ntable{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}\n@media(max-width:1100px){\n.hud-rail{justify-content:space-between}\n.hud-logo{border-right:0;padding-right:2px}\n#navBtn{display:flex;align-items:center;justify-content:center;flex:none;margin-left:auto;background:rgba(8,47,73,.55);border:1px solid rgba(56,189,248,.45);color:#a5f3fc;line-height:1;cursor:pointer}\n.hud-rail nav{position:fixed;left:0;bottom:0;margin:0;flex-direction:column;overflow-y:auto;overflow-x:hidden;background:var(--theme-bg);background-attachment:fixed;border-right:1px solid rgba(56,189,248,.35);box-shadow:18px 0 44px rgba(0,0,0,.55);transform:translateX(-105%);transition:transform .24s ease;z-index:7}\nbody.nav-open .hud-rail nav{transform:translateX(0)}\n/* closed drawer is off-screen AND unfocusable: visibility\n   removes it from tab order/AT, inert (syncNavInert) backs it */\n.hud-rail nav{visibility:hidden;transition:transform .24s ease,visibility 0s .24s}\nbody.nav-open .hud-rail nav{visibility:visible;transition:transform .24s ease}\n.hud-nav{width:100%;white-space:normal}\n#navBackdrop{display:block;position:fixed;background:rgba(0,4,12,.62);opacity:0;pointer-events:none;transition:opacity .24s ease;z-index:6}\nbody.nav-open #navBackdrop{opacity:1;pointer-events:auto}\nbody.nav-open{overflow:hidden}\n#msg{left:12px;right:12px;width:auto;max-width:none;transform:none;bottom:calc(16px + env(safe-area-inset-bottom))}\n}\n@media(max-width:640px){\n.wrap{padding:66px 10px calc(28px + env(safe-area-inset-bottom))}\n.top .row{width:100%}\n.top .row>*{flex:1 1 auto;min-width:0}\n.bar button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}\n}\n@media(prefers-reduced-motion:reduce){\n.hud-rail nav,#navBackdrop{transition:none}\n}\n/* MOBILE HEADER SWAP + COMPACT DRAWER v21: menu left, CFPulse right, smaller nav */\n@media(max-width:1100px){\n.hud-rail{height:50px;padding:5px 10px}\n#navBtn{order:1;width:38px;height:38px;margin:0 auto 0 0;font-size:18px;border-radius:5px}\n.hud-logo{order:2;margin-left:auto;padding:0 2px 0 10px}\n.hud-ico{font-size:20px}\n.hud-word b{font-size:17px}\n.hud-rail nav{top:50px;width:min(184px,68vw);padding:10px 9px calc(14px + env(safe-area-inset-bottom));gap:4px}\n.hud-nav{min-height:42px;padding:8px 10px;font-size:13px}\n#navBackdrop{inset:50px 0 0}\n.wrap{padding-top:64px}\n.card,details.fold{scroll-margin-top:60px}\n}\n@media(max-width:640px){\n.wrap{padding-top:62px}\n}\n/* STATUS TILE NOWRAP v22: keep HK/JP/SG/AI count titles on one line on phones */\n.pulse-strip>span{min-width:0}\n.pulse-strip b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}\n@media(max-width:640px){\n.pulse-strip{gap:8px}\n.pulse-strip>span{padding:12px 12px 11px!important;font-size:12px;line-height:1.55;letter-spacing:.02em}\n.pulse-strip b{font-size:clamp(17px,5vw,21px)!important;letter-spacing:0;line-height:1.2;margin-bottom:4px}\n}\n.hud-nav{white-space:nowrap}\n.hud-nav span[data-i18n]{white-space:nowrap;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}\n.nav-num{flex:none}\n/* BF-C: true standard mode + standard layout/wrap fixes */\nhtml.pre-std .advonly,html.pre-std .adv-block,html.pre-std .hud-nav.adv-nav{display:none}\nbody:not(.advanced) .adv-block{display:none}\nbody.booting .stack{opacity:.3;pointer-events:none}\n.panel-skeleton{display:none}\nbody.booting .panel-skeleton{display:grid;gap:10px;margin-top:18px}\n.panel-skeleton span{display:block;height:72px;border-radius:8px;border:1px solid rgba(56,189,248,.25);background:linear-gradient(100deg,rgba(8,47,73,.35) 40%,rgba(56,189,248,.16) 50%,rgba(8,47,73,.35) 60%);background-size:200% 100%;animation:bfShimmer 1.2s linear infinite}\n@keyframes bfShimmer{to{background-position:-200% 0}}\n@media(prefers-reduced-motion:reduce){.panel-skeleton span{animation:none}}\n.drawer-mode{display:none}\n@media(max-width:1100px){.drawer-mode{display:flex;margin-top:10px;border-top:1px solid rgba(56,189,248,.3)}}\n/* standard: short mode hint never wraps ugly */\n#modeHint{white-space:nowrap}\n.top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}\n.top .row{align-items:center;justify-content:flex-end;flex-wrap:nowrap}\n@media(max-width:1100px){.top{grid-template-columns:minmax(0,1fr)}.top .row{width:100%;justify-content:flex-start;flex-wrap:wrap}}\n.top h1{overflow-wrap:anywhere}\n.sub{overflow-wrap:anywhere;line-height:1.6}\n/* subscription rows: tag + ellipsis code + buttons, wrap cleanly */\n.sub-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;min-width:0}\n.sub-tag{flex:none;font-size:12px;color:#7dd3fc;border:1px solid rgba(56,189,248,.4);border-radius:4px;padding:2px 7px;white-space:nowrap}\n.sub-row code{flex:1 1 180px;min-width:0;max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-all}\n.sub-row button{flex:none}\n/* tiles: 6 tiles, no orphan row */\n.pulse-strip{grid-template-columns:repeat(3,1fr)}\n@media(max-width:640px){.pulse-strip{grid-template-columns:repeat(2,1fr)}}\n/* status kv values: ellipsis + title, no break-all shredding */\n.kv{min-width:0}\n.kv-v{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n/* summary chips: equal-ish, ellipsis + title */\n.cfg-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}\n.cfg-chip{display:flex;justify-content:space-between;gap:6px;min-width:0;padding:5px 8px;border:1px solid rgba(96,165,250,.2);border-radius:6px;font-size:12px;line-height:1.5}\n.cfg-chip b{font-weight:560;white-space:nowrap}\n.cfg-chip i{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a5f3fc}\n.cfg-chip.wide{grid-column:1/-1}\n.dirty-mark{color:var(--ac2);font-size:12px;white-space:nowrap}\n.adv-warn{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;margin:8px 0;padding:8px 10px;border:1px solid rgba(56,189,248,.45);border-radius:8px;background:rgba(14,165,233,.06);font-size:12.5px;line-height:1.6}\n.adv-warn[hidden],.adv-warn:empty{display:none}\n.adv-warn b{color:var(--ac2);white-space:nowrap}\n.adv-warn span{overflow-wrap:anywhere;min-width:0}\n/* standard fields: equal width, aligned, clean wrap */\n.std-field{margin:14px 0 0;padding:0;border:0;min-width:0}\n.std-field legend{font-size:13px;font-weight:620;color:#c9def2;padding:0;margin-bottom:6px}\n.chk-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.chk-row .chk{margin:0;justify-content:center;white-space:nowrap}\n@media(max-width:420px){.chk-row{gap:6px}.chk-row .chk{padding:9px 4px;font-size:13px}}\n.clients{grid-template-columns:repeat(5,1fr)}\n.clients button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n@media(max-width:640px){\n  .clients{grid-template-columns:repeat(2,1fr)}\n  .clients button:last-child:nth-child(odd){grid-column:1/-1}\n  .top{padding:14px 12px}\n  .top .row{width:100%}\n  #modeHint{order:3;flex:1 1 100%;text-align:right}\n  .sub-row code{flex-basis:100%}\n}\n@media(max-width:380px){\n  h1{font-size:18px}\n  .top .row button{padding:8px 9px;font-size:12.5px}\n  .pulse-strip>span{padding:10px 9px}\n}\nlabel{overflow-wrap:anywhere}\n.note{overflow-wrap:anywhere}\n/* BF-E: layout/contrast/touch/table/sticky/print/forced-colors. Dark only: no light theme.\n   Breakpoints: desktop >1100, tablet <=1100, mobile <=640, narrow <=380. */\n:root{--line:rgba(56,189,248,.5)}\n.top,.card{backdrop-filter:none}\n.card>*{position:relative;z-index:1}\nbutton{min-height:40px}\nbutton:not(.ghost):not(.danger):not(.hud-nav){background:linear-gradient(120deg,#075985,#0e7490 60%,#1d4ed8);color:#fff}\n.hud-nav{min-height:40px}\n.chk{min-height:40px}\ninput[type=text],input[type=number],input[type=password],textarea,select{border-color:rgba(56,189,248,.48);min-height:40px}\nbutton:disabled{opacity:.5;cursor:not-allowed}\ninput[readonly]{border-style:dashed;color:var(--mu)}\n[aria-invalid=\"true\"]{border-color:#fb7185;box-shadow:0 0 0 1px rgba(251,113,133,.6)}\nbutton:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #67e8f9;outline-offset:2px}\n.hud-nav:focus-visible{outline-offset:-2px}\n.table-wrap{overflow:auto;max-height:420px;max-width:100%;border:1px solid rgba(96,165,250,.16);border-radius:6px;margin-top:10px}\n.table-wrap table{display:table;margin:0}\n.table-wrap thead th{position:sticky;top:0;background:#04101f;z-index:1}\ntd,th{overflow-wrap:anywhere;word-break:normal}\n.bar{position:sticky;bottom:10px;z-index:30;background:rgba(4,16,31,.94);border:1px solid rgba(96,165,250,.4);border-radius:12px;padding:10px;box-shadow:0 14px 40px rgba(0,0,0,.45)}\n.bar{position:relative;overflow:hidden}.bar.dirty{border-color:rgba(56,189,248,.65);box-shadow:0 0 0 1px rgba(56,189,248,.25),0 14px 40px rgba(0,0,0,.45)}.bar.dirty:before{content:\"\";position:absolute;inset:0;border-radius:inherit;padding:1px;background:conic-gradient(from var(--beam,0deg),transparent 0 72%,rgba(103,232,249,.95) 86%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:beamCW 2.8s linear infinite;pointer-events:none}@property --beam{syntax:\"<angle>\";initial-value:0deg;inherits:false}@keyframes beamCW{to{--beam:360deg}}@media(max-width:640px){.ctrl-hint{display:none}}\n/* save bar: shrink to buttons, right-aligned to content column (no empty left) */\n.bar{width:fit-content;max-width:min(884px,calc(100% - 36px));margin-left:auto;margin-right:max(18px,calc(100vw - max(184px,(100vw - 722px)/2) - 902px));justify-content:flex-end!important}\n@media(max-width:1100px){.bar{width:fit-content;max-width:calc(100% - 32px);margin-left:auto;margin-right:16px}}\n@media(max-width:640px){.bar{max-width:calc(100% - 20px);margin-right:10px}.bar button{flex:none}}\n#msg{bottom:88px;z-index:60}\n#cfpulseFxCanvas{z-index:5}\ndetails.fold>*:not(summary){margin-left:24px;margin-right:24px}\n#outboundCard .ob-group{height:auto}\n#outboundCard .ob-chks label.chk{height:auto;min-height:40px;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4}\n#outboundCard #chainProfiles,#outboundCard #chainNodeRules{height:auto;min-height:76px}\ntextarea{font-size:16px}\n@media(max-width:640px){\n  .bar{bottom:calc(8px + env(safe-area-inset-bottom));padding:8px}\n  #msg{bottom:calc(84px + env(safe-area-inset-bottom))}\n  textarea{font-size:16px}\n}\n\n@media(forced-colors:active){\n  .card,.top,.bar,.kv,.subinfo{border:1px solid CanvasText}\n  button{border:1px solid ButtonText}\n  .hud-nav.on{outline:2px solid Highlight}\n}\n@media print{\n  .hud-rail,.bar,#msg,#cfpulseFxCanvas,#navBtn,#navBackdrop,.panel-skeleton{display:none}\n  body{background:#fff;color:#000}\n  .wrap{margin:0;padding:0;max-width:none}\n  .card,details.fold{border:1px solid #999;background:#fff;color:#000;break-inside:avoid}\n  a{color:#000}\n}\n.skip-link{position:fixed;left:12px;top:-60px;z-index:100;background:#04101f;color:#a5f3fc;padding:10px 14px;border:1px solid #22d3ee;border-radius:6px;transition:top .15s}.skip-link:focus{top:12px}\nbody:not(.advanced) .bar [data-i18n=\"reset\"]{display:none}\n</style></head><body class=\"booting\"><a class=\"skip-link\" href=\"#main\">跳到主要内容</a><aside class=\"hud-rail\"><div class=\"hud-logo\"><i class=\"hud-ico\">⬡</i><div class=\"hud-word\"><b>CFPulse</b></div></div><button id=\"navBtn\" onclick=\"toggleNav()\" aria-label=\"菜单\" aria-expanded=\"false\" aria-controls=\"hudNav\">☰</button><nav id=\"hudNav\" aria-label=\"面板导航\">\n<button class=\"hud-nav on\" onclick=\"hudGo('clients',this)\"><span class=\"nav-num\">01</span><span data-i18n=\"clients\">客户端</span></button>\n<button class=\"hud-nav\" onclick=\"hudGo('status',this)\"><span class=\"nav-num\">02</span><span data-i18n=\"status\">系统状态</span></button>\n<button class=\"hud-nav\" onclick=\"hudGo('config',this)\"><span class=\"nav-num\">03</span><span data-i18n=\"config\">配置管理</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('preferred',this)\"><span class=\"nav-num\">04</span><span data-i18n=\"preferred\">优选订阅</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('types',this)\"><span class=\"nav-num\">05</span><span data-i18n=\"types\">优选设置</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('ech',this)\"><span class=\"nav-num\">06</span><span data-i18n=\"ech\">ECH 配置</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('proxyip',this)\"><span class=\"nav-num\">07</span><span data-i18n=\"proxyip\">ProxyIP</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('controls',this)\"><span class=\"nav-num\">08</span><span data-i18n=\"controls\">高级控制</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('custom',this)\"><span class=\"nav-num\">09</span><span data-i18n=\"custom\">自定义</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('paths',this)\"><span class=\"nav-num\">10</span><span data-i18n=\"paths\">路径配置</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('outbound',this)\"><span class=\"nav-num\">11</span><span data-i18n=\"outbound\">出站签名</span></button>\n<button class=\"hud-nav\" onclick=\"hudGo('network',this)\"><span class=\"nav-num\">12</span><span data-i18n=\"network\">网络测试</span></button>\n<button class=\"hud-nav drawer-mode\" id=\"drawerModeBtn\" onclick=\"toggleMode()\" aria-pressed=\"false\">标准模式</button></nav></aside><div id=\"navBackdrop\" onclick=\"closeNav()\"></div><main class=\"wrap\" id=\"main\" tabindex=\"-1\">\n<div class=\"top\"><div><h1>CFPulse 订阅管理 <span style=\"font-size:12px;letter-spacing:.14em;color:#67e8f9;-webkit-text-fill-color:#67e8f9;vertical-align:middle\">__CFPULSE_VERSION__</span></h1>\n<div class=\"sub\">管理入口为 UUID 路径，请勿泄露。当前 IP：<span id=\"cip\">检测中…</span></div></div>\n<div class=\"row\"><button class=\"ghost\" id=\"fxBtn\" onclick=\"toggleFx()\" title=\"页面特效开关\">FX: ON</button><span id=\"modeHint\" aria-live=\"polite\">标准 · 高级已隐藏</span><button class=\"ghost\" id=\"logoutBtn\" onclick=\"logout()\">退出登录</button><button class=\"ghost\" id=\"modeBtn\" onclick=\"toggleMode()\" title=\"标准 · 高级已隐藏，点击切进阶\">标准模式</button></div></div>\n\n<div class=\"panel-skeleton\" id=\"panelSkeleton\" aria-hidden=\"true\"><span></span><span></span><span></span></div><div class=\"stack\" id=\"stack\">\n<div class=\"card\"><h2><span class=\"card-num\">01</span><span data-i18n=\"clients\">客户端</span></h2>\n<div class=\"clients\" id=\"clients\"></div>\n<div class=\"subinfo\" id=\"subinfo\"><div class=\"subinfo-head\"><b id=\"subClientName\">—</b><span class=\"note\" id=\"subClientFmt\"></span></div><div class=\"sub-row\"><span class=\"sub-tag\">订阅</span><code id=\"suburl\">加载中…</code><button class=\"ghost small\" id=\"subShowBtn\" data-gate onclick=\"toggleSubShow()\" aria-pressed=\"false\">显示</button><button class=\"ghost small\" data-gate onclick=\"copySub()\">复制订阅</button></div></div>\n<label>默认订阅格式</label>\n<select id=\"client\" onchange=\"syncClientSelect(this.value)\"><option value=\"base64\">通用 Base64</option>\n<option value=\"clash\">Clash / Mihomo / Stash YAML</option>\n<option value=\"singbox\">sing-box JSON</option>\n<option value=\"surge\">Surge</option><option value=\"loon\">Loon</option>\n<option value=\"qx\">Quantumult X</option></select>\n</div>\n<div class=\"card\"><h2><span class=\"card-num\">02</span><span data-i18n=\"status\">系统状态</span></h2><div class=\"pulse-strip\"><span><b id=\"tileHK\">HK · …</b>香港</span><span><b id=\"tileJP\">JP · …</b>日本</span><span><b id=\"tileSG\">SG · …</b>新加坡</span><span><b id=\"tileUS\">US · …</b>美国</span><span><b id=\"tileOTHER\">其他 · …</b>其他地区</span><span><b id=\"tileAI\">总数 · …</b>下发</span></div><p class=\"note\" id=\"tileNote\"></p><div class=\"grid\" id=\"status\"></div><div class=\"adv-warn\" id=\"advWarn\" hidden></div></div>\n<div class=\"card\"><h2><span class=\"card-num\">03</span><span data-i18n=\"config\">配置管理</span></h2><div class=\"subinfo\"><div class=\"subinfo-head\"><b>变量总览（已保存）</b><span class=\"dirty-mark\" id=\"dirtyMark\" hidden></span></div><div class=\"cfg-summary\" id=\"varOverview\">加载中…</div></div><p id=\"kvstate\" class=\"note\">检测 KV 状态中…</p>\n<p class=\"note\">未绑定 KV 时只读：Worker → Settings → Bindings 添加 KV namespace（变量名 <code>KV</code>）后重新部署。</p>\n<label for=\"region\">指定地区</label>\n<select id=\"region\"><option value=\"direct\">官方直连</option><option value=\"auto\">自动（按访问国家）</option><option value=\"HK\">香港</option><option value=\"TW\">台湾</option><option value=\"JP\">日本</option><option value=\"SG\">新加坡</option><option value=\"US\">美国</option><option value=\"KR\">韩国</option><option value=\"DE\">德国</option><option value=\"SE\">瑞典</option><option value=\"NL\">荷兰</option><option value=\"FI\">芬兰</option><option value=\"GB\">英国</option></select>\n<fieldset class=\"std-field\"><legend>运营商 <span class=\"note\" id=\"carrierHint\"></span></legend><div class=\"chk-row\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"carrierCM\"> 移动</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"carrierCU\"> 联通</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"carrierCT\"> 电信</label>\n</div></fieldset>\n<div class=\"pmode-panel std-field\" data-modes=\"aggregate generator random\">\n<label for=\"cfipCount\">节点上限</label><input type=\"number\" id=\"cfipCount\" min=\"0\" max=\"999\" inputmode=\"numeric\">\n</div>\n<div class=\"adv-block\"><fieldset class=\"std-field\"><legend>协议（可多选）</legend>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableVless\"> VLESS（WebSocket）</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableTrojan\"> Trojan（WebSocket）</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableXhttp\"> xhttp（需自定义域名 + gRPC/HTTP2）</label>\n</fieldset><label for=\"xhttpPath\">xhttp 路径</label><input type=\"text\" id=\"xhttpPath\">\n<label>xhttp 模式</label><select id=\"xhttpMode\"><option value=\"packet-up\">packet-up（默认）</option><option value=\"stream-up\">stream-up</option><option value=\"stream-one\">stream-one</option><option value=\"auto\">auto</option></select>\n<label>Trojan 密码（留空保持现有；从未设置时用 UUID）</label>\n<input type=\"password\" id=\"trojanPassword\" placeholder=\"留空保持现有\" autocomplete=\"new-password\"><label class=\"chk\"><input type=\"checkbox\" id=\"clearTrojanPassword\"> 清除 Trojan 密码（回退用 UUID）</label></div>\n</div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">04</span><span data-i18n=\"preferred\">优选订阅</span></h2>\n<label>模式</label><select id=\"preferredMode\" onchange=\"applyPreferredMode();previewPreferred()\">\n<option value=\"aggregate\">汇聚</option>\n<option value=\"generator\">生成器</option>\n<option value=\"random\">随机</option>\n<option value=\"off\">关闭优选</option></select>\n<div class=\"pmode-desc\" id=\"preferredModeDesc\"></div>\n<div class=\"pmode-panel\" data-modes=\"aggregate\">\n<label>兜底源（单个文件 · IP:端口#备注，汇聚源不够时才抓）</label><input type=\"text\" id=\"cfipUrl\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\">\n</div>\n<div class=\"pmode-panel\" data-modes=\"generator\">\n<label>生成器域名（不带 https://）</label><input type=\"text\" id=\"generatorUrl\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"sub.cmliussss.net\">\n</div>\n<div class=\"pmode-panel\" data-modes=\"aggregate\">\n<label>汇聚源（每行一个 URL）</label>\n<textarea id=\"preferredSources\" placeholder=\"https://example.com/ips.txt\"></textarea>\n</div>\n<label>自定义优选（每行 IP/域名:端口#备注）</label>\n<textarea id=\"customIps\" placeholder=\"1.2.3.4:443#SG 新加坡 移动\"></textarea>\n<label>刷新间隔（小时）</label><input type=\"number\" id=\"updateInterval\" min=\"1\" max=\"720\" inputmode=\"numeric\">\n<label>订阅名称 / 节点名前缀</label><input type=\"text\" id=\"nodeNamePrefix\">\n<label>节点 SNI / Host 域名（新域名，须已绑定本 Worker；留空用访问域名）</label><input type=\"text\" id=\"sniDomain\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"new.example.com\">\n<label>备用域名（workers.dev 主机名，备用组降级在前排之后）</label><input type=\"text\" id=\"backupDomain\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"xxx.workers.dev\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"includeBackupDomain\"> 启用备用域名节点组（关闭则订阅不含 workers.dev 节点）</label>\n<div class=\"pmode-panel\" data-modes=\"aggregate generator\">\n<div class=\"row\"><button class=\"ghost small\" data-gate onclick=\"testSources()\">优选池统计（已保存）</button><span class=\"note\" id=\"sourcesout\"></span></div>\n<div id=\"sourcestable\"></div>\n</div></div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">05</span><span data-i18n=\"types\">优选设置</span></h2>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includeNative\"> 启用原生地址</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includePreferredDomain\"> 启用优选域名</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includePreferredIp\"> 启用优选 IP</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includeCustom\"> 启用自定义优选</label>\n<fieldset class=\"std-field\"><legend>IP 版本 <span class=\"note\" id=\"ipHint\"></span></legend>\n<label class=\"chk\"><input type=\"checkbox\" id=\"ipV4\"> IPv4</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"ipV6\"> IPv6</label></fieldset>\n<label>运营商排除</label><input type=\"text\" id=\"carrierExclude\">\n<label>端口筛选（留空不限）</label><input type=\"text\" id=\"filterPorts\">\n</div>\n<div class=\"card adv advonly\"><h2><span class=\"card-num\">06</span><span data-i18n=\"ech\">ECH 配置</span></h2>\n<label class=\"chk\"><input type=\"checkbox\" id=\"echEnabled\"> 启用 ECH</label>\n<label>ECH 模式</label><select id=\"echMode\"><option value=\"dynamic\">动态（DoH 查询，默认 223.5.5.5）</option><option value=\"static\">静态（Worker 预取）</option></select>\n<label>DoH（客户端动态 ECH 用；服务端探测自动走边缘 DoH）</label><input type=\"text\" id=\"echClientDoh\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"https://223.5.5.5/dns-query\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"wsEarlyData\"> WS 路径加 ?ed=2048</label>\n<label>ECH 外层域名</label><input type=\"text\" id=\"echDomain\">\n<label>ALPN（xhttp 固定 h2）</label>\n<select id=\"alpn\"><option value=\"\">留空（默认）</option><option value=\"http/1.1\">http/1.1</option><option value=\"h2\">h2</option><option value=\"h3\">h3</option><option value=\"h3,h2\">h3,h2</option><option value=\"h2,http/1.1\">h2,http/1.1</option><option value=\"h3,h2,http/1.1\">h3,h2,http/1.1</option></select>\n<p class=\"note\">仅 443 节点；取不到配置时不注入。需客户端支持 ECH。</p>\n<div class=\"row\"><button class=\"ghost small\" data-gate onclick=\"testEch()\">检测 ECH 配置</button><span class=\"note\" id=\"echout\"></span></div></div>\n<div class=\"card adv advonly\"><h2><span class=\"card-num\">07</span><span data-i18n=\"proxyip\">ProxyIP</span></h2>\n<label>模式</label><select id=\"proxyIpMode\" onchange=\"previewProxyIp()\">\n<option value=\"auto\">自动</option>\n<option value=\"always\">强制（全部 TLS）</option>\n<option value=\"off\">关闭</option></select>\n<label>ProxyIP 列表（每行 host[:端口]#备注）</label>\n<textarea id=\"proxyIps\" placeholder=\"proxyip.example.com#SG 新加坡\"></textarea>\n<p class=\"note\">⚠️ 第三方中转可见访问目标，仅 TLS 可透传；请用可信中转。</p>\n<label>选择策略</label><select id=\"proxyIpStrategy\" onchange=\"previewProxyIp()\">\n<option value=\"region\">地区匹配</option><option value=\"random\">随机</option><option value=\"first\">按列表顺序</option></select>\n<label>SOCKS5 兜底（host:port 或 socks5://user:pass@host:port；••• 表示已保存）</label>\n<input type=\"password\" id=\"socks5\" placeholder=\"1.2.3.4:1080\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\">\n<div class=\"row\" style=\"margin-top:10px\"><button class=\"ghost small\" data-gate onclick=\"testProxyIp()\">测试 ProxyIP 可用性</button><span class=\"note\" id=\"proxyipout\"></span></div>\n<div id=\"proxyiptable\"></div></div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">08</span><span data-i18n=\"controls\">高级控制</span></h2>\n<label class=\"chk\"><input type=\"checkbox\" id=\"ae\"> API 管理（默认关）</label>\n<p class=\"note\">开启后可通过 API 动态添加优选 IP，仅在需要时开启。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"rm\"> 地区匹配（默认开）</label><p class=\"note\">优选节点与 ProxyIP 按同地区匹配（HK 节点→HK ProxyIP）。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"qj\"> 降级控制（默认关）</label><p class=\"note\">直连失败后依次尝试 SOCKS5、ProxyIP。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"dkby\"> 仅 TLS（默认开）</label><p class=\"note\">只生成 TLS 节点，不生成非 TLS 端口。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"yxby\"> 优选控制（默认开）</label><p class=\"note\">关闭后只用原生地址，不下发优选节点。</p>\n</div>\n<div class=\"card adv advonly\"><h2><span class=\"card-num\">09</span><span data-i18n=\"custom\">自定义</span></h2>\n<label>首页伪装 URL（留空默认）</label><input type=\"text\" id=\"camouflageUrl\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"https://example.com/\">\n<label>公开别名订阅路径</label><input type=\"text\" id=\"subPath\">\n<label>WebSocket 路径（默认随机，WSPATH 变量固定）</label><input type=\"text\" id=\"wsPath\" readonly>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableSubAlias\"> 启用公开订阅别名（暴露节点，慎开）</label>\n</div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">10</span><span data-i18n=\"paths\">路径配置</span></h2><div class=\"grid\" id=\"paths\"></div></div><div class=\"card\"><h2><span class=\"card-num\">12</span><span data-i18n=\"network\">网络测试</span></h2>\n<div class=\"row\"><button class=\"ghost\" data-gate onclick=\"testLatency()\">延迟测试</button><span class=\"note\" id=\"latencyout\"></span></div>\n<p class=\"note\">浏览器本地计时（含 TCP+TLS 握手），原生 + HK/JP/SG 各最多 15 个。</p>\n<div id=\"latencytable\"></div>\n<div class=\"row\" style=\"margin-top:10px\">\n<button class=\"ghost\" data-gate onclick=\"testStreaming()\">测试流媒体 / AI</button>\n<button class=\"ghost\" data-gate onclick=\"testSpeed()\">测速</button>\n<span class=\"note\" id=\"testout\"></span></div>\n<p class=\"note\">Worker 出口测试，不等于节点解锁结果。</p>\n<div id=\"streamtable\"></div></div>\n\n</div>\n<div class=\"foot\"><a href=\"https://github.com/SevBlog/CFPulse\" target=\"_blank\" rel=\"noopener\">GitHub 项目</a><a href=\"https://www.sevblog.xyz/\" target=\"_blank\" rel=\"noopener\">博客</a></div>\n<div id=\"msg\" role=\"status\" aria-live=\"polite\"></div></main>\n<div class=\"bar\" id=\"saveBar\">\n<button class=\"ghost\" data-i18n=\"refresh\" onclick=\"refreshConfig()\">刷新配置</button>\n<button class=\"danger\" data-i18n=\"reset\" data-gate onclick=\"resetCfg()\">重置配置</button>\n<button data-i18n=\"save\" data-gate onclick=\"save()\">保存全部 <span class=\"ctrl-hint\">(Ctrl+S)</span></button></div>\n<script>\nvar base = location.pathname.replace(/\\/+$/,\"\");\nvar F = [\"alpn\",\"cfipUrl\",\"customIps\",\"cfipCount\",\"updateInterval\",\"nodeNamePrefix\",\"backupDomain\",\"sniDomain\",\"camouflageUrl\",\"subPath\",\"wsPath\",\"client\",\"carrierExclude\",\"filterPorts\",\"region\",\"proxyIpMode\",\"proxyIps\",\"proxyIpStrategy\",\"socks5\",\"echDomain\",\"echMode\",\"echClientDoh\",\"preferredMode\",\"preferredSources\",\"generatorUrl\",\"xhttpPath\",\"xhttpMode\"];\nvar C = [\"ae\",\"rm\",\"qj\",\"dkby\",\"yxby\",\"enableSubAlias\",\"includeNative\",\"includePreferredDomain\",\"includePreferredIp\",\"includeCustom\",\"includeBackupDomain\",\"enableVless\",\"enableTrojan\",\"enableXhttp\",\"echEnabled\",\"wsEarlyData\"];\nvar cfg = {}; var loaded=false; var saving=false;\nvar CLIENTS = [[\"CLASH\",\"clash\"],[\"STASH\",\"clash\"],[\"SURGE\",\"surge\"],[\"SING-BOX\",\"singbox\"],[\"LOON\",\"loon\"],[\"QUANTUMULT X\",\"qx\"],[\"V2RAY\",\"base64\"],[\"V2RAYNG\",\"base64\"],[\"NEKORAY\",\"base64\"],[\"Shadowrocket\",\"base64\"]];\nvar _msgT=null;function msg(t){var m=document.getElementById(\"msg\");if(!m)return;m.textContent=t;m.style.display=\"block\";clearTimeout(_msgT);_msgT=setTimeout(function(){m.style.display=\"none\"},4500)}\nfunction kv(k,v){return '<div class=\"kv\"><b>'+esc(k)+'</b><span class=\"kv-v\" title=\"'+esc(String(v).replace(/<[^>]*>/g,\"\"))+'\">'+v+'</span></div>'}\nfunction esc(v){return String(v==null?\"\":v).replace(/&/g,\"&amp;\").replace(/</g,\"&lt;\").replace(/>/g,\"&gt;\").replace(/\"/g,\"&quot;\").replace(/'/g,\"&#39;\")}\n/* ---- B: unified async foundation ---- */\nfunction ApiError(message,status,kind){var e=new Error(message);e.status=status||0;e.kind=kind||\"\";return e}\nvar _seq={};function nextSeq(name){_seq[name]=(_seq[name]||0)+1;return _seq[name]}\nfunction isCurrent(name,n){return _seq[name]===n}\nasync function apiFetch(path,opts){\n  opts=opts||{};\n  var timeout=opts.timeout||10000;\n  var ctl=new AbortController();var timedOut=false;\n  var to=setTimeout(function(){timedOut=true;ctl.abort()},timeout);\n  var onExtAbort=null;\n  if(opts.signal){if(opts.signal.aborted)ctl.abort();\n    else{onExtAbort=function(){ctl.abort()};opts.signal.addEventListener(\"abort\",onExtAbort,{once:true});}}\n  var r;\n  try{\n    r=await fetch(path,{method:opts.method||\"GET\",headers:opts.headers,body:opts.body,signal:ctl.signal});\n  }catch(e){\n    clearTimeout(to);if(onExtAbort)opts.signal.removeEventListener(\"abort\",onExtAbort);\n    if(timedOut)throw ApiError(\"请求超时（\"+Math.round(timeout/1000)+\"s），请重试\",0,\"timeout\");\n    if(e&&e.name===\"AbortError\")throw ApiError(\"已取消\",0,\"abort\");\n    throw ApiError(\"断网或无法连接服务器，请检查网络后重试\",0,\"network\");\n  }\n  clearTimeout(to);if(onExtAbort)opts.signal.removeEventListener(\"abort\",onExtAbort);\n  if(opts.raw)return r;\n  var d=await r.json().catch(function(){return{}});\n  if(r.status===401){msg(\"会话已过期，正在跳回登录…\");setTimeout(function(){location.href=\"/\"},600);\n    throw ApiError(\"会话已过期，请重新登录\",401,\"auth\");}\n  if(!r.ok){\n    var detail=d&&d.error?String(d.error):\"\";\n    if(r.status===403)throw ApiError(\"无权限（403）\"+(detail?\"：\"+detail:\"\"),403,\"forbidden\");\n    if(r.status===429)throw ApiError(\"请求太频繁（429），稍等一分钟再试\"+(detail?\"：\"+detail:\"\"),429,\"ratelimit\");\n    if(r.status>=500)throw ApiError(\"服务器错误（\"+r.status+\"）\"+(detail?\"：\"+detail:\"，请稍后重试\"),r.status,\"server\");\n    throw ApiError(detail||(\"请求失败（\"+r.status+\"）\"),r.status,\"http\");\n  }\n  return d;\n}\nfunction apiJson(path,body,opts){opts=opts||{};opts.method=opts.method||\"POST\";\n  opts.headers={\"content-type\":\"application/json\"};opts.body=JSON.stringify(body||{});\n  return apiFetch(base+path,opts)}\n/* test buttons: anti-double-click, second click cancels */\nvar _busy={};\nasync function runTest(name,btn,label,fn){\n  if(_busy[name]){_busy[name].abort();return;}\n  var ctl=new AbortController();_busy[name]=ctl;\n  var old=btn?btn.textContent:\"\";\n  if(btn){btn.dataset.busy=\"1\";btn.textContent=\"取消\"+label;btn.setAttribute(\"aria-pressed\",\"true\");}\n  try{await fn(ctl.signal);}\n  catch(e){if(e&&e.kind===\"abort\")msg(label+\"已取消\");else throw e;}\n  finally{delete _busy[name];\n    if(btn){delete btn.dataset.busy;btn.textContent=old;btn.setAttribute(\"aria-pressed\",\"false\");}}\n}\nfunction btnOf(oc){return document.querySelector('button[onclick=\"'+oc+'\"]')}\n/* clipboard: awaited, failure is reported, placeholder never copied */\nasync function copyText(text,okMsg){\n  if(!text||text.indexOf(\"<redacted>\")>=0||text.indexOf(\"加载中\")>=0){\n    msg(\"当前是占位内容，不能复制；等加载完成或手动补全后再复制\");return false;}\n  try{\n    if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(text);\n    else throw new Error(\"no clipboard api\");\n    msg(okMsg||\"已复制\");return true;\n  }catch(e){\n    var ta=document.createElement(\"textarea\");ta.value=text;\n    ta.style.position=\"fixed\";ta.style.opacity=\"0\";document.body.appendChild(ta);\n    ta.select();var ok=false;\n    try{ok=document.execCommand(\"copy\")}catch(e2){}\n    ta.remove();\n    msg(ok?(okMsg||\"已复制\"):\"复制失败，请长按内容手动复制\");\n    return ok;\n  }\n}\n/* load gate: dangerous actions disabled until load() fills the form;\n   re-applied on every refresh, not only first load */\nfunction setGate(on){\n  document.querySelectorAll(\"[data-gate]\").forEach(function(b){b.disabled=!on;});\n  if(window.__cfpulseGateExtra)window.__cfpulseGateExtra(on);\n}\nfunction requireLoaded(action){\n  if(loaded)return true;\n  msg(\"配置未加载完成，已阻止\"+action);return false;\n}\nfunction clearTransient(){\n  [\"trojanPassword\",\"newAdminPass\"].forEach(function(id){\n    var e=document.getElementById(id);if(e)e.value=\"\";});\n  var ct=document.getElementById(\"clearTrojanPassword\");if(ct)ct.checked=false;\n  [\"latencyout\",\"testout\",\"proxyipout\",\"echout\",\"sourcesout\"].forEach(function(id){\n    var e=document.getElementById(id);if(e)e.textContent=\"\";});\n  [\"latencytable\",\"streamtable\",\"proxyiptable\",\"sourcestable\"].forEach(function(id){\n    var e=document.getElementById(id);if(e)e.innerHTML=\"\";});\n  var so=document.querySelector(\".ob-sign-out\");\n  if(so){so.textContent=\"\";so.style.display=\"none\";so.onclick=null;}\n  SUBSHOWN=false;renderSubRows();\n}\n/* ---- mode (C: server panelMode is the only source of truth) ---- */\nvar currentMode=\"standard\";var modeSaving=false;\nfunction setMode(mode){\n  var adv=mode===\"advanced\";currentMode=adv?\"advanced\":\"standard\";\n  document.body.classList.toggle(\"advanced\", adv);\n  var b=document.getElementById(\"modeBtn\");\n  if(b){b.textContent=adv?\"进阶模式\":\"标准模式\";\n    b.title=adv?\"进阶 · 全部显示，点击切标准\":\"标准 · 高级已隐藏，点击切进阶\";\n    b.setAttribute(\"aria-pressed\",adv?\"true\":\"false\");}\n  var db=document.getElementById(\"drawerModeBtn\");\n  if(db){db.textContent=adv?\"进阶模式\":\"标准模式\";db.setAttribute(\"aria-pressed\",adv?\"true\":\"false\");}\n  var h=document.getElementById(\"modeHint\");\n  if(h)h.textContent=adv?\"进阶 · 全部显示\":\"标准 · 高级已隐藏\";\n  try{localStorage.setItem(\"panelMode\",currentMode)}catch(e){}\n  renumber();renderAdvWarn();\n}\nasync function toggleMode(){\n  if(modeSaving)return;\n  if(!requireLoaded(\"切换模式\"))return;\n  var prev=currentMode;\n  var next=prev===\"advanced\"?\"standard\":\"advanced\";\n  var anchor=captureAnchor();\n  setMode(next);restoreAnchor(anchor);\n  modeSaving=true;\n  try{\n    var d=await apiJson(\"/api/panel-mode\",{panelMode:next},{timeout:10000});\n    if(d&&d.cfgRev){_baseRev=d.cfgRev;cfg.cfgRev=d.cfgRev;}\n    if(d&&d.panelMode&&d.panelMode!==next)setMode(d.panelMode);\n    cfg.panelMode=currentMode;\n    if(window.BroadcastChannel){try{new BroadcastChannel(\"cfpulse-mode\").postMessage(currentMode)}catch(e){}}\n    msg(next===\"advanced\"?\"已切进阶模式\":\"已切标准模式\");\n  }catch(e){\n    setMode(prev);restoreAnchor(anchor);\n    msg(\"模式保存失败，已恢复：\"+e.message);\n  }finally{modeSaving=false;}\n}\nfunction captureAnchor(){\n  var cards=document.querySelectorAll(\"#stack>.card,#stack>details.fold\");\n  for(var i=0;i<cards.length;i++){var r=cards[i].getBoundingClientRect();\n    if(r.bottom>80)return{el:cards[i],off:r.top};}\n  return{el:null,off:0,y:window.scrollY};\n}\nfunction restoreAnchor(a){\n  if(!a)return;\n  requestAnimationFrame(function(){\n    if(a.el&&a.el.offsetParent!==null){\n      var r=a.el.getBoundingClientRect();\n      window.scrollBy({top:r.top-a.off,behavior:\"instant\"});\n    }else if(a.y!=null)window.scrollTo({top:a.y,behavior:\"instant\"});\n  });\n}\n/* numbering: nav and cards generated from the same visible list.\n   standard 01-04, advanced 01-12. */\nvar SECTIONS=[[\"clients\",\"客户端\"],[\"status\",\"系统状态\"],[\"config\",\"配置管理\"],\n[\"preferred\",\"优选订阅\"],[\"types\",\"优选设置\"],[\"ech\",\"ECH 配置\"],\n[\"proxyip\",\"ProxyIP\"],[\"controls\",\"高级控制\"],[\"custom\",\"自定义\"],\n[\"paths\",\"路径配置\"],[\"outbound\",\"出站签名\"],[\"network\",\"网络测试\"]];\nvar STD_SECTIONS=[\"clients\",\"status\",\"config\",\"network\"];\nfunction renumber(){\n  var adv=document.body.classList.contains(\"advanced\");\n  var visible=SECTIONS.filter(function(s){return adv||STD_SECTIONS.indexOf(s[0])>=0});\n  var num={};visible.forEach(function(s,i){num[s[0]]=(\"0\"+(i+1)).slice(-2)});\n  document.querySelectorAll(\".hud-nav\").forEach(function(b){\n    var sp=b.querySelector(\"[data-i18n]\");if(!sp)return;\n    var k=sp.getAttribute(\"data-i18n\");\n    var n=b.querySelector(\".nav-num\");if(n&&num[k])n.textContent=num[k];\n    b.hidden=!num[k];\n  });\n  document.querySelectorAll(\"#stack .card-num\").forEach(function(n){\n    var card=n.closest(\".card,details.fold\");if(!card)return;\n    var sp=card.querySelector(\"[data-i18n]\");if(!sp)return;\n    var k=sp.getAttribute(\"data-i18n\");if(num[k])n.textContent=num[k];\n  });\n}\n/* advanced-running warnings, short lines, saved config only */\nfunction renderAdvWarn(){\n  var el=document.getElementById(\"advWarn\");if(!el)return;\n  if(document.body.classList.contains(\"advanced\")||!loaded){el.hidden=true;return;}\n  var w=[];\n  if(cfg.echEnabled)w.push(\"ECH 已开\");\n  if(cfg.enableXhttp)w.push(\"xhttp 已开\");\n  if(cfg.homeChainEnabled)w.push(\"家宽已开\");\n  if(cfg.adminStrict)w.push(\"严格模式已开\");\n  if(cfg.enableSubAlias)w.push(\"公开别名已开\");\n  if(cfg.subSignEnabled)w.push(\"签名订阅已开\");\n  if(cfg.proxyIpMode&&cfg.proxyIpMode!==\"off\")w.push(\"ProxyIP 已开\");\n  if(cfg.socks5||cfg.hasSocks5)w.push(\"SOCKS5 已设\");\n  if(cfg.chainEnabled)w.push(\"链式代理已开\");\n  if(cfg.carrierExclude)w.push(\"运营商排除已设\");\n  if(cfg.filterPorts)w.push(\"端口筛选已设\");\n  if(cfg.sniDomain)w.push(\"SNI 域名已设\");\n  if(cfg.backupDomain&&cfg.includeBackupDomain)w.push(\"备用域名已开\");\n  if(cfg.preferredMode&&cfg.preferredMode!==\"aggregate\")w.push(\"优选模式：\"+cfg.preferredMode);\n  if(!w.length){el.hidden=true;return;}\n  el.hidden=false;\n  el.innerHTML=\"<b>高级项运行中</b><span>\"+w.map(esc).join(\" · \")+\"</span>\";\n}\nvar PMODEDESC={\n  aggregate:\"汇聚：汇聚源（每行一个 URL）为主力，抓取解析后去重、按地区配额下发；汇聚源不够填满时才抓兜底源。\",\n  generator:\"生成器：只取地址、端口、备注；不发送真实 UUID/域名。\",\n  random:\"随机：官方 CIDR 抽取，未测速。\",\n  off:\"关闭优选：仅原生域名 + 自定义优选。\"\n};\nfunction applyPreferredMode(){\n  var sel=document.getElementById(\"preferredMode\"); if(!sel)return;\n  var mode=sel.value;\n  document.querySelectorAll(\".pmode-panel\").forEach(function(p){\n    p.hidden = p.getAttribute(\"data-modes\").split(\" \").indexOf(mode)<0;\n  });\n  var d=document.getElementById(\"preferredModeDesc\");\n  if(d)d.textContent=PMODEDESC[mode]||\"\";\n}\nvar SELCLIENT=null;var SUBSHOWN=false;\nfunction renderClients(){\n  document.getElementById(\"clients\").innerHTML = CLIENTS.map(function(c){\n    var on=SELCLIENT&&SELCLIENT.name===c[0];\n    return '<button class=\"ghost small'+(on?\" on\":\"\")+'\" data-client=\"'+esc(c[0])+\n      '\" aria-pressed=\"'+(on?\"true\":\"false\")+'\" onclick=\"selectClient(\\''+c[0]+'\\',\\''+c[1]+'\\')\">'+esc(c[0])+'</button>';\n  }).join(\"\");\n}\n/* clicking a client only previews its subscription; the saved\n   default format (#client select) changes only via that select */\nfunction selectClient(name,fmt){\n  SELCLIENT={name:name,fmt:fmt};\n  document.querySelectorAll(\"#clients button\").forEach(function(b){\n    var on=b.getAttribute(\"data-client\")===name;\n    b.classList.toggle(\"on\",on);b.setAttribute(\"aria-pressed\",on?\"true\":\"false\");});\n  var n=document.getElementById(\"subClientName\"); if(n)n.textContent=name;\n  var f=document.getElementById(\"subClientFmt\");\n  if(f)f.textContent=name===\"CLASH 家宽\"?\"家宽链式 · Mihomo YAML\":\"预览 · 未改默认格式\";\n  renderSubRows();\n}\nfunction syncClientSelect(fmt){\n  var c=CLIENTS.filter(function(x){return x[1]===fmt})[0];\n  if(c)selectClient(c[0],c[1]);\n  markDirty();\n}\nfunction subUrl(client){\n  var u = location.origin + ((cfg&&cfg.subUrlPath)||(base+\"/sub\"));\n  var q = [];\n  if(client) q.push(\"client=\"+client);\n  if(cfg && cfg.hasSubToken) q.push(\"token=<redacted>\");\n  return u + (q.length ? \"?\"+q.join(\"&\") : \"\");\n}\nfunction maskSubUrl(u){\n  if(!u)return \"\";\n  return u.replace(/\\/[^/?#]{8,}(\\/sub)/,\"/••••••••$1\");\n}\nfunction renderSubRows(){\n  var fmt=SELCLIENT?SELCLIENT.fmt:\"\";\n  var main=loaded?subUrl(fmt):\"\";\n  var u=document.getElementById(\"suburl\");\n  if(u){u.textContent=main?(SUBSHOWN?main:maskSubUrl(main)):\"加载中…\";\n    u.title=main?(SUBSHOWN?main:\"订阅地址已掩码，点显示查看\"):\"\";}\n  var sb=document.getElementById(\"subShowBtn\");\n  if(sb){sb.textContent=SUBSHOWN?\"隐藏\":\"显示\";sb.setAttribute(\"aria-pressed\",SUBSHOWN?\"true\":\"false\");}\n}\nfunction toggleSubShow(){SUBSHOWN=!SUBSHOWN;renderSubRows();}\nasync function loadNodes(preview,signal){\n  var my=nextSeq(\"nodes\");\n  try{\n    var d=preview?await apiJson(\"/api/nodes/preview\",collect(),{timeout:30000,signal:signal})\n                 :await apiFetch(base+\"/api/nodes\",{timeout:30000,signal:signal});\n    if(!isCurrent(\"nodes\",my))return;\n    var by=d.byRegion||{};\n    if(!d.byRegion){by={HK:0,JP:0,SG:0,US:0,OTHER:0};\n      (d.nodes||[]).forEach(function(n){by[by[n.region]!=null?n.region:\"OTHER\"]++});}\n    [[\"tileHK\",\"HK\"],[\"tileJP\",\"JP\"],[\"tileSG\",\"SG\"],[\"tileUS\",\"US\"],[\"tileOTHER\",\"OTHER\"]]\n    .forEach(function(x){var e=document.getElementById(x[0]);\n      if(e)e.textContent=(x[1]===\"OTHER\"?\"其他\":x[1])+\" · \"+(by[x[1]]||0)+\" 个\";});\n    var ai=document.getElementById(\"tileAI\");\n    if(ai)ai.textContent=\"总数 · \"+d.total+\" 个\";\n    var note=document.getElementById(\"tileNote\");\n    if(note)note.textContent=d.coldFallback>0\n      ?\"冷启动兜底 \"+d.coldFallback+\" 个，池子刷新后自动更新\"\n      :(d.poolState===\"empty\"?\"优选池为空，当前为原生/兜底节点\":\"\");\n    if(preview)msg(\"预览模式 \"+(d.mode||\"\")+\" · \"+d.total+\" 个节点\"+(d.pool?\" · 优选池 \"+d.pool:\"\")+\"（未保存）\");\n  }catch(e){\n    if(!isCurrent(\"nodes\",my)||(e&&e.kind===\"abort\"))return;\n    [\"tileHK\",\"tileJP\",\"tileSG\",\"tileUS\",\"tileOTHER\",\"tileAI\"].forEach(function(id){\n      var el=document.getElementById(id);\n      if(el)el.textContent=el.textContent.replace(/·.*/,\"· —\");});\n    var note2=document.getElementById(\"tileNote\");\n    if(note2)note2.textContent=\"节点统计加载失败，未显示假零\";\n    if(preview)msg(\"节点预览失败：\"+e.message);\n  }\n}\nfunction previewPreferred(){\n  if(!requireLoaded(\"优选预览\"))return;\n  msg(\"优选模式预览中…\");loadNodes(true);\n}\nfunction fillField(f){\n  var el=document.getElementById(f);if(!el)return;\n  var v=cfg[f]==null?\"\":String(cfg[f]);\n  if(el.tagName===\"SELECT\"&&v!==\"\"&&\n     ![].some.call(el.options,function(o){return o.value===v})){\n    var o=document.createElement(\"option\");o.value=v;\n    o.textContent=v+\"（已保存的未知值）\";o.dataset.unknown=\"1\";\n    el.appendChild(o);\n  }\n  el.value=v;\n}\nasync function load(){\n  var my=nextSeq(\"load\");\n  loaded=false;setGate(false);clearTransient();\n  var d;\n  try{d=await apiFetch(base+\"/api/status\",{timeout:15000});}\n  catch(e){if(isCurrent(\"load\",my)){document.body.classList.remove(\"booting\");var sk2=document.getElementById(\"panelSkeleton\");if(sk2)sk2.remove();msg(\"配置加载失败：\"+e.message+\"，保存已阻止，请刷新重试\");}return;}\n  if(!isCurrent(\"load\",my))return;\n  cfg=d.config;window._variables=d.variables||[];\n  var _loc=[d.status.country,d.status.regionName,d.status.city].filter(function(x,i,arr){return x&&arr.indexOf(x)===i;}).join(\" \");\n  document.getElementById(\"cip\").textContent=(d.status.clientIp||\"未知\")+(_loc?\" · \"+_loc:\"\");\n  document.getElementById(\"status\").innerHTML =\n    kv(\"Worker 地区\", esc(d.status.colo||\"-\")) + kv(\"访问地\", esc((d.status.country||\"-\")+(d.status.city?\" \"+d.status.city:\"\"))) +\n    kv(\"检测方式\", esc(d.status.detectMethod||\"官方直连\")) +\n    kv(\"生效地区\", esc(d.status.effectiveRegion||\"auto\")) +\n    kv(\"KV 状态\", cfg.kvBound?\"已绑定，可保存\":\"未绑定，只读\") +\n    kv(\"ProxyIP 状态\", d.status.proxyIpCount ? esc(d.status.proxyIpCount+\" 个 · 就近 \"+(d.status.smartRegionName||d.status.smartRegion||\"\")) : \"未配置\") +\n    kv(\"同地区优选\", esc((d.status.sameRegionPreferredCount||0)+\" 个\")) +\n    kv(\"ECH\", esc(d.status.ech||\"未启用\")) +\n    kv(\"优选池\", esc((d.status.preferredPool||0)+\" 个\")) +\n    kv(\"版本\", esc(d.version||\"\"));\n  document.getElementById(\"kvstate\").textContent = cfg.kvBound\n    ? \"KV 已绑定，保存后立即生效。\"\n    : \"KV 未绑定，保存不可用。\";\n  F.forEach(fillField);\n  C.forEach(function(f){var e=document.getElementById(f);if(e)e.checked = !!cfg[f];});\n  document.getElementById(\"ipV4\").checked = cfg.ipVersion !== \"v6\";\n  document.getElementById(\"ipV6\").checked = cfg.ipVersion !== \"v4\";\n  var carriers = String(cfg.carrierInclude||\"\");\n  document.getElementById(\"carrierCM\").checked = !carriers || carriers.includes(\"移动\");\n  document.getElementById(\"carrierCU\").checked = !carriers || carriers.includes(\"联通\");\n  document.getElementById(\"carrierCT\").checked = !carriers || carriers.includes(\"电信\");\n  syncCarrierIpHints();\n  /* server panelMode is the only source; localStorage was only an\n     anti-flash cache read before first paint */\n  setMode(cfg.panelMode===\"advanced\"?\"advanced\":\"standard\");\n  applyPreferredMode();\n  document.getElementById(\"paths\").innerHTML =\n    kv(\"管理入口\", esc(base)) + kv(\"订阅路径\", esc((cfg&&cfg.subUrlPath)||(base+\"/sub\"))) + kv(\"公开别名\", cfg.enableSubAlias ? esc(cfg.subPath) : \"已关闭\") +\n    kv(\"WS 路径\", esc(cfg.wsPath)) +\n    kv(\"xhttp 路径\", esc(cfg.xhttpPath||\"/xhttp\")+\" (\"+esc(cfg.xhttpMode||\"packet-up\")+\")\");\n  renderClients();\n  var dc=CLIENTS.filter(function(c){return c[1]===cfg.client})[0]||CLIENTS[6];\n  selectClient(dc[0],dc[1]);\n  loaded=true;setGate(true);document.body.classList.remove(\"booting\");document.documentElement.classList.remove(\"pre-std\",\"pre-adv\");var sk=document.getElementById(\"panelSkeleton\");if(sk)sk.remove();\n  renderSubRows();renderCurrentConfig();snapshotSaved();\n  if(window.__cfpulseLoaded)window.__cfpulseLoaded();\n  loadNodes();\n}\nfunction syncCarrierIpHints(){\n  var cs=[\"carrierCM\",\"carrierCU\",\"carrierCT\"].filter(function(id){\n    var e=document.getElementById(id);return e&&e.checked;}).length;\n  var ch=document.getElementById(\"carrierHint\");\n  if(ch)ch.textContent=(cs===0||cs===3)?\"不限（全选/全不选相同）\":\"仅所选运营商\";\n  var v4=document.getElementById(\"ipV4\"),v6=document.getElementById(\"ipV6\");\n  var ih=document.getElementById(\"ipHint\");\n  if(ih&&v4&&v6)ih.textContent=(!v4.checked&&!v6.checked)?\"不限（全不选 = 双栈）\":\n    (v4.checked&&v6.checked)?\"双栈\":(v6.checked?\"仅 IPv6\":\"仅 IPv4\");\n}\n/* summary shows SAVED config only; unsaved edits get a marker */\nfunction renderCurrentConfig(){\n  var el=document.getElementById(\"varOverview\"); if(!el) return;\n  var vars=window._variables||[];\n  var adv=document.body.classList.contains(\"advanced\");\n  var show=vars.filter(function(v){return adv?v.changed:(v.core&&v.changed)});\n  if(!show.length){el.innerHTML='<span class=\"cfg-chip\"><b>全部默认</b><i>无改动</i></span>';return;}\n  var chip=function(v){return '<span class=\"cfg-chip\" title=\"'+esc(v.group+\" · \"+v.source)+'\"><b>'+esc(v.label)+'</b><i>'+esc(v.value)+'</i></span>'};\n  el.innerHTML=show.map(chip).join(\"\");\n}\nvar _savedSnap=\"\";var _savedObj=null;var _baseRev=\"\";\nfunction snapshotSaved(){\n  try{_savedObj=collect();_savedSnap=JSON.stringify(_savedObj);}\n  catch(e){_savedObj=null;_savedSnap=\"\";}\n  _baseRev=(cfg&&cfg.cfgRev)||\"\";\n  markDirty(true);\n}\n/* refresh must not silently swallow unsaved edits */\nfunction refreshConfig(){\n  var extra=false;\n  [\"newAdminPass\",\"currentAdminPass\"].forEach(function(id){\n    var e=document.getElementById(id);if(e&&e.value)extra=true;});\n  var adm=document.getElementById(\"adminStrictToggle\");\n  if(adm&&cfg&&!!adm.checked!==!!cfg.adminStrict)extra=true;\n  if(((loaded&&markDirty())||extra)&&\n     !confirm(\"有未保存修改，刷新配置将丢弃这些修改。继续刷新？\"))return;\n  load();\n}\nwindow.addEventListener(\"beforeunload\",function(e){\n  if(loaded&&markDirty()){e.preventDefault();e.returnValue=\"\";}\n});\nfunction markDirty(force){\n  var dirty=false;\n  if(loaded&&_savedSnap){\n    try{dirty=JSON.stringify(collect())!==_savedSnap;}catch(e){dirty=true;}\n  }\n  var m=document.getElementById(\"dirtyMark\");\n  if(m){m.hidden=!dirty;m.textContent=dirty?\"有未保存修改\":\"\";}\n  var bar=document.getElementById(\"saveBar\");\n  if(bar)bar.classList.toggle(\"dirty\",dirty);\n  if(loaded&&window._dirtyPrev!==undefined&&window._dirtyPrev!==dirty&&!window._savingNow)msg(dirty?\"已添加修改，未保存，请点保存全部\":\"修改已取消，已恢复保存状态\");\n  window._dirtyPrev=dirty;\n  return dirty;\n}\nvar NUM_RULES={cfipCount:[0,999,\"节点上限\"],updateInterval:[1,720,\"刷新间隔\"],\n  subSignTtlHours:[1,8760,\"签名有效期\"],proxyIpTxtTtlSec:[60,86400,\"ProxyIP 缓存有效期\"]};\nfunction validateNumber(id){\n  var el=document.getElementById(id);if(!el)return null;\n  var rule=NUM_RULES[id];if(!rule)return Number(el.value);\n  var raw=String(el.value).trim();\n  var bad=raw===\"\"||!/^-?\\d+$/.test(raw)||Number(raw)<rule[0]||Number(raw)>rule[1];\n  el.setAttribute(\"aria-invalid\",bad?\"true\":\"false\");\n  if(bad){\n    var e=ApiError(rule[2]+\"需填 \"+rule[0]+\"–\"+rule[1]+\" 的整数（空不等于 0）\",0,\"validate\");\n    e.field=id;throw e;\n  }\n  return Number(raw);\n}\nfunction collect(){\n  var o={};\n  F.forEach(function(f){var el=document.getElementById(f);if(!el)return;\n    o[f] = el.type===\"number\" ? validateNumber(f) : el.value;});\n  C.forEach(function(f){var e=document.getElementById(f);if(e)o[f]=e.checked;});\n  var v4 = document.getElementById(\"ipV4\").checked, v6 = document.getElementById(\"ipV6\").checked;\n  o.ipVersion = (v4&&v6)||(!v4&&!v6) ? \"both\" : v6 ? \"v6\" : \"v4\";\n  var cs = [];\n  if(document.getElementById(\"carrierCM\").checked) cs.push(\"移动\");\n  if(document.getElementById(\"carrierCU\").checked) cs.push(\"联通\");\n  if(document.getElementById(\"carrierCT\").checked) cs.push(\"电信\");\n  o.carrierInclude = (cs.length===3||cs.length===0) ? \"\" : cs.join(\",\");\n  /* panelMode is NOT part of save-all; it saves alone on toggle */\n  o.defaultsVersion = 19;\n  var fp=document.getElementById(\"fp\");\n  if(fp&&o.fp!=null){\n    var fpv=String(o.fp).trim().toLowerCase();o.fp=fpv;\n    if([\"\",\"chrome\",\"firefox\",\"safari\",\"ios\",\"android\",\"edge\",\"randomized\"].indexOf(fpv)<0){\n      fp.setAttribute(\"aria-invalid\",\"true\");\n      var fe=ApiError(\"TLS 指纹只能填 chrome/firefox/safari/ios/android/edge/randomized（随机是 randomized，不是 random）\",0,\"validate\");\n      fe.field=\"fp\";throw fe;\n    }\n    fp.setAttribute(\"aria-invalid\",\"false\");\n  }\n  var tp = document.getElementById(\"trojanPassword\").value;\n  if(tp) o.trojanPassword = tp; var ct=document.getElementById(\"clearTrojanPassword\"); if(ct&&ct.checked&&!tp) o.clearTrojanPassword=true;\n  return o;\n}\nfunction reportCollectError(e){\n  msg(e.message);\n  if(e.field){var el=document.getElementById(e.field);\n    if(el){el.focus();el.scrollIntoView({block:\"center\"});}}\n}\nasync function save(){\n  if(!requireLoaded(\"保存（防清空）\"))return;\n  if(saving){msg(\"正在保存，请稍候再操作\");return}\n  var payload;\n  try{payload=collect();}catch(e){reportCollectError(e);return;}\n  /* diff + baseRev: send only changed fields with the revision\n     this tab loaded; a stale tab gets 409 instead of rolling\n     back fields another tab saved meanwhile */\n  var diff={};\n  Object.keys(payload).forEach(function(k){\n    if(!_savedObj||JSON.stringify(payload[k])!==JSON.stringify(_savedObj[k]))\n      diff[k]=payload[k];});\n  if(!Object.keys(diff).length){msg(\"没有未保存修改\");return;}\n  diff.baseRev=_baseRev;\n  saving=true;\n  var btn=btnOf(\"save()\");var old=btn?btn.textContent:\"\";\n  if(btn){btn.disabled=true;btn.textContent=\"保存中…\";}\n  try{\n    var d=await apiJson(\"/api/config\",diff,{timeout:30000});\n    var warn=(d.warnings||[]).map(function(w){return w.message}).join(\"；\");\n    msg((d.subSignRotated?\"保存成功；签名已重新开启，旧签名链接已失效，密钥已轮换\":\"保存成功，订阅已生效\")\n      +(warn?\"；注意：\"+warn:\"\"));\n    document.getElementById(\"trojanPassword\").value=\"\";\n    var ct2=document.getElementById(\"clearTrojanPassword\");if(ct2)ct2.checked=false;\n    await load();\n  }catch(e){\n    if(e&&e.status===409)msg(\"保存冲突：\"+e.message+\"（你的修改还在页面上，未被覆盖）\");\n    else msg(\"保存失败：\"+e.message);}\n  finally{saving=false;if(btn){btn.disabled=!loaded;btn.textContent=old;}}\n}\nasync function resetCfg(){\n  if(!loaded){msg(\"配置未加载完成，已阻止重置\");return;}\n  if(saving){msg(\"正在保存，请稍候再操作\");return}\n  if(!confirm(\"确定重置为环境变量默认配置？\"))return;\n  saving=true;\n  try{\n    await apiFetch(base+\"/api/config\",{method:\"DELETE\",timeout:15000});\n    msg(\"已重置\");\n    clearTransient();\n    await load();\n  }catch(e){msg(\"重置失败：\"+e.message);}\n  finally{saving=false;}\n}\nasync function logout(){\n  try{await apiFetch(base+\"/api/logout\",{method:\"POST\",timeout:10000});}catch(e){}\n  location.href=\"/\";\n}\nfunction table(el, head, rows){\n  var cell=function(c){\n    if(c&&typeof c===\"object\"&&c.html)return \"<td>\"+c.html+\"</td>\";\n    return \"<td>\"+esc(c)+\"</td>\";};\n  document.getElementById(el).innerHTML =\n    '<div class=\"table-wrap\" tabindex=\"0\"><table><thead><tr>'+\n    head.map(function(h){return \"<th>\"+esc(h)+\"</th>\"}).join(\"\")+\n    \"</tr></thead><tbody>\"+\n    rows.map(function(r){return \"<tr>\"+r.map(cell).join(\"\")+\"</tr>\"}).join(\"\")+\n    \"</tbody></table></div>\";\n}\nvar okCell=function(t){return{html:'<span class=\"ok\">'+esc(t)+'</span>'}};\nvar badCell=function(t){return{html:'<span class=\"bad\">'+esc(t)+'</span>'}};\nasync function testStreaming(){\n  if(!requireLoaded(\"流媒体测试\"))return;\n  var btn=btnOf(\"testStreaming()\");\n  await runTest(\"streaming\",btn,\"流媒体测试\",async function(signal){\n    var my=nextSeq(\"streaming\");\n    document.getElementById(\"testout\").textContent=\"测试中…\";\n    try{\n      var d=await apiFetch(base+\"/api/test/streaming\",{timeout:30000,signal:signal});\n      if(!isCurrent(\"streaming\",my))return;\n      document.getElementById(\"testout\").textContent=d.scope;\n      table(\"streamtable\",[\"服务\",\"结果\",\"HTTP\",\"延迟\",\"备注\"], d.results.map(function(x){\n        return [x.name, x.ok?okCell(\"可达\"):badCell(\"不可达\"), x.status||\"-\", x.ms+\"ms\", x.note||\"\"];\n      }));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"streaming\",my))\n      document.getElementById(\"testout\").textContent=\"流媒体测试失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function testSpeed(){\n  if(!requireLoaded(\"测速\"))return;\n  var btn=btnOf(\"testSpeed()\");\n  await runTest(\"speed\",btn,\"测速\",async function(signal){\n    var my=nextSeq(\"speed\");\n    document.getElementById(\"testout\").textContent=\"测速中…\";\n    try{\n      var t0=performance.now();\n      var r=await apiFetch(base+\"/api/test/speed?bytes=1048576\",{timeout:30000,signal:signal,raw:true});\n      if(!r.ok)throw ApiError(\"测速失败（\"+r.status+\"）\",r.status,\"http\");\n      var buf=await r.arrayBuffer();\n      if(!isCurrent(\"speed\",my))return;\n      var sec=(performance.now()-t0)/1000;\n      document.getElementById(\"testout\").textContent =\n        \"下载 1MB 用时 \"+Math.round(sec*1000)+\"ms，约 \"+(buf.byteLength*8/sec/1e6).toFixed(1)+\" Mbps（浏览器到 Worker）\";\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"speed\",my))\n      document.getElementById(\"testout\").textContent=\"测速失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function previewProxyIp(){\n  if(!requireLoaded(\"ProxyIP 预览\"))return;\n  var out=document.getElementById(\"proxyipout\");\n  var my=nextSeq(\"proxyipPreview\");\n  var payload;\n  try{payload=collect();}catch(e){reportCollectError(e);return;}\n  try{\n    var d=await apiJson(\"/api/proxyip/preview\",payload,{timeout:15000});\n    if(!isCurrent(\"proxyipPreview\",my))return;\n    out.textContent=d.total?(\"预览 \"+d.mode+\"/\"+d.strategy+(d.region?\" · 匹配地区 \"+d.region:\"\")+\" · \"+d.total+\" 个，尝试顺序 \"+d.attempts.join(\" → \")+\"（未保存）\"):\"预览：ProxyIP 已关闭（未保存）\";\n  }catch(e){if(isCurrent(\"proxyipPreview\",my))out.textContent=\"预览失败：\"+e.message;}\n}\nasync function testProxyIp(){\n  if(!requireLoaded(\"ProxyIP 测试\"))return;\n  var btn=btnOf(\"testProxyIp()\");\n  await runTest(\"proxyip\",btn,\"ProxyIP 测试\",async function(signal){\n    var my=nextSeq(\"proxyip\");\n    document.getElementById(\"proxyipout\").textContent=\"测试中…\";\n    var payload;\n    try{payload=collect();}catch(e){reportCollectError(e);return;}\n    try{\n      var d=await apiJson(\"/api/test/proxyip\",payload,{timeout:30000,signal:signal});\n      if(!isCurrent(\"proxyip\",my))return;\n      document.getElementById(\"proxyipout\").textContent =\n        d.total ? ((d.mode||\"\")+\"/\"+(d.strategy||\"\")+\" 可用 \"+d.available+\"/\"+d.total+\"，尝试顺序 \"+(d.order||[]).slice(0,3).join(\" → \")) : \"ProxyIP 已关闭或未配置\";\n      if(d.results && d.results.length) table(\"proxyiptable\",[\"地址\",\"地区\",\"结果\",\"延迟\",\"备注\"],\n        d.results.map(function(x){return [x.address,x.region||\"-\",\n          x.ok?okCell(\"可用\"):badCell(\"不可用\"),x.ms+\"ms\",x.note||x.remark||\"\"]}));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"proxyip\",my))\n      document.getElementById(\"proxyipout\").textContent=\"ProxyIP 测试失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function testEch(){\n  if(!requireLoaded(\"ECH 检测\"))return;\n  var btn=btnOf(\"testEch()\");\n  await runTest(\"ech\",btn,\"ECH 检测\",async function(signal){\n    var my=nextSeq(\"ech\");\n    document.getElementById(\"echout\").textContent=\"检测中…\";\n    try{\n      var d=await apiFetch(base+\"/api/test/ech\",{timeout:30000,signal:signal});\n      if(!isCurrent(\"ech\",my))return;\n      document.getElementById(\"echout\").textContent=d.status;\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"ech\",my))\n      document.getElementById(\"echout\").textContent=\"ECH 检测失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function testSources(){\n  if(!requireLoaded(\"优选池统计\"))return;\n  var btn=btnOf(\"testSources()\");\n  await runTest(\"sources\",btn,\"优选池统计\",async function(signal){\n    var my=nextSeq(\"sources\");\n    document.getElementById(\"sourcesout\").textContent=\"汇聚中…\";\n    try{\n      var d=await apiFetch(base+\"/api/test/sources\",{timeout:30000,signal:signal});\n      if(!isCurrent(\"sources\",my))return;\n      document.getElementById(\"sourcesout\").textContent=\"优选池共 \"+d.pool+\" 个（去重后）\";\n      table(\"sourcestable\",[\"来源\",\"状态\",\"条数\",\"新增\"], (d.stats||[]).map(function(x){\n        return [x.url, x.ok?okCell(\"正常\"):badCell(x.error||\"失败\"), x.total||0, x.added||0];\n      }));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"sources\",my))\n      document.getElementById(\"sourcesout\").textContent=\"优选池统计失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nfunction applyFx(on){\n  var reduced=false;\n  try{reduced=matchMedia(\"(prefers-reduced-motion: reduce)\").matches}catch(e){}\n  if(reduced)on=false;\n  document.body.classList.toggle(\"fx-off\",!on);var b=document.getElementById(\"fxBtn\");if(b){b.textContent=\"FX: \"+(on?\"ON\":\"OFF\");b.classList.toggle(\"fx-on\",on);b.setAttribute(\"aria-pressed\",on?\"true\":\"false\");}if(window.__cfpulseFxSet)window.__cfpulseFxSet(on);try{localStorage.setItem(\"cfpulseFx\",on?\"on\":\"off\")}catch(e){}}\nfunction toggleFx(){applyFx(document.body.classList.contains(\"fx-off\"));}\nasync function testLatency(){\n  if(!requireLoaded(\"延迟测试\"))return;\n  var btn=btnOf(\"testLatency()\");\n  await runTest(\"latency\",btn,\"延迟测试\",async function(signal){\n    var my=nextSeq(\"latency\");\n    var out=document.getElementById(\"latencyout\"); out.textContent=\"取节点中…\";\n    var payload;\n    try{payload=collect();}catch(e){reportCollectError(e);return;}\n    try{\n      var d=await apiJson(\"/api/nodes/preview\",payload,{timeout:30000,signal:signal});\n      if(!isCurrent(\"latency\",my))return;\n      var seen={},picked=[],per={};\n      (d.nodes||[]).forEach(function(n){\n        var k=n.address+\":\"+n.port; if(seen[k]||n.port===80)return; seen[k]=1;\n        var reg=/HK|香港/.test(n.name)?\"HK\":/JP|日本/.test(n.name)?\"JP\":/SG|新加坡/.test(n.name)?\"SG\":\"其他\";\n        var cap=reg===\"其他\"?3:15; per[reg]=per[reg]||0;\n        if(per[reg]>=cap||picked.length>=54)return; per[reg]++;\n        picked.push({name:n.name,address:n.address,port:n.port,region:reg});\n      });\n      out.textContent=\"浏览器本地测速中（\"+picked.length+\" 个节点）…\";\n      var results=[],idx=0;\n      async function probe(n){\n        var t0=performance.now(),st=\"响应\";\n        try{\n          var ctl=new AbortController(); var to=setTimeout(function(){ctl.abort()},4000);\n          var onAbort=function(){ctl.abort()};\n          signal.addEventListener(\"abort\",onAbort,{once:true});\n          await fetch(\"https://\"+(n.address.indexOf(\":\")>=0?\"[\"+n.address+\"]\":n.address)+\":\"+n.port+\"/cdn-cgi/trace\",\n            {mode:\"no-cors\",cache:\"no-store\",signal:ctl.signal});\n          clearTimeout(to);signal.removeEventListener(\"abort\",onAbort);\n        }catch(e){ st=signal.aborted?\"已取消\":(e&&e.name===\"AbortError\")?\"超时\":\"握手后拒绝\"; }\n        return {region:n.region,name:n.name,address:n.address,port:n.port,ms:Math.round(performance.now()-t0),st:st};\n      }\n      async function worker(){ while(idx<picked.length&&!signal.aborted){ var n=picked[idx++]; results.push(await probe(n)); } }\n      await Promise.all([0,1,2,3,4,5,6,7].map(worker));\n      if(signal.aborted||!isCurrent(\"latency\",my)){out.textContent=\"延迟测试已取消\";return;}\n      results.sort(function(a,b){return a.ms-b.ms});\n      var sums={};\n      results.forEach(function(x){ if(x.st===\"超时\")return;\n        var g=sums[x.region]=sums[x.region]||[]; g.push(x.ms); });\n      var sumTxt=Object.keys(sums).map(function(k){var a=sums[k].sort(function(x,y){return x-y});\n        return k+\" \"+a.length+\"个 最快\"+a[0]+\"ms 中位\"+a[Math.floor(a.length/2)]+\"ms\"}).join(\" · \");\n      out.textContent=\"本地连接计时完成：\"+results.length+\" 个节点\"+(sumTxt?\"；\"+sumTxt:\"\");\n      table(\"latencytable\",[\"地区\",\"节点\",\"地址\",\"状态\",\"连接耗时\"],results.slice(0,40).map(function(x){\n        return [x.region,x.name,x.address+\":\"+x.port,\n          x.st===\"超时\"?badCell(\"超时\"):okCell(x.st),x.ms+\"ms\"];}));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"latency\",my))out.textContent=\"延迟测试失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function copySub(){\n  if(!requireLoaded(\"复制订阅\"))return;\n  await copyText(subUrl(SELCLIENT?SELCLIENT.fmt:\"\"),\"订阅地址已复制\");\n}\nasync function copyClient(c){await copyText(subUrl(c),\"已复制 \"+c+\" 格式订阅地址\")}\ndocument.addEventListener(\"keydown\",function(e){\n  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()===\"s\"){e.preventDefault();save();}\n});\ndocument.addEventListener(\"change\",function(e){\n  syncCarrierIpHints();markDirty();\n});\ndocument.addEventListener(\"input\",function(){markDirty();});\nfunction foldCards(){\n  document.querySelectorAll(\".card.advonly\").forEach(function(card){\n    var h=card.querySelector(\"h2\");if(!h)return;\n    var key=(h.querySelector(\"[data-i18n]\")||{}).getAttribute?\n      h.querySelector(\"[data-i18n]\").getAttribute(\"data-i18n\"):\"\";\n    var d=document.createElement(\"details\");\n    d.className=card.className+\" fold\";d.dataset.foldKey=key;\n    var sum=document.createElement(\"summary\");\n    sum.setAttribute(\"aria-label\",(h.textContent||\"\").trim());\n    Array.prototype.slice.call(h.childNodes).forEach(function(n){sum.appendChild(n)});\n    d.appendChild(sum);\n    Array.prototype.slice.call(card.childNodes).forEach(function(n){if(n!==h)d.appendChild(n)});\n    card.parentNode.replaceChild(d,card);\n    var saved=null;\n    try{saved=localStorage.getItem(\"cfpulseFold:\"+key)}catch(e){}\n    if(saved===\"1\")d.open=true;\n    d.addEventListener(\"toggle\",function(){\n      try{localStorage.setItem(\"cfpulseFold:\"+key,d.open?\"1\":\"0\")}catch(e){}\n    });\n  });\n}\nfunction toggleFolds(open){if(open&&!document.body.classList.contains(\"advanced\")){msg(\"标准 · 高级已隐藏，切进阶查看\");return;}document.querySelectorAll(\"details.fold\").forEach(function(d){d.open=!!open});}\nfunction syncNavInert(){\n  var nav=document.getElementById(\"hudNav\");if(!nav)return;\n  var closedMobile=window.innerWidth<=1100&&\n    !document.body.classList.contains(\"nav-open\");\n  if(closedMobile){nav.setAttribute(\"inert\",\"\");\n    nav.setAttribute(\"aria-hidden\",\"true\");}\n  else{nav.removeAttribute(\"inert\");nav.removeAttribute(\"aria-hidden\");}\n}\nfunction toggleNav(){\n  var open=document.body.classList.toggle(\"nav-open\");\n  syncNavInert();\n  var b=document.getElementById(\"navBtn\");\n  if(b)b.setAttribute(\"aria-expanded\",open?\"true\":\"false\");\n  if(open){var first=document.querySelector(\".hud-rail nav .hud-nav:not([hidden])\");\n    if(first)first.focus();}\n}\nfunction closeNav(refocus){\n  var was=document.body.classList.contains(\"nav-open\");\n  document.body.classList.remove(\"nav-open\");\n  syncNavInert();\n  var b=document.getElementById(\"navBtn\");\n  if(b)b.setAttribute(\"aria-expanded\",\"false\");\n  if(was&&refocus&&b)b.focus();\n}\ndocument.addEventListener(\"keydown\",function(e){\n  if(e.key===\"Escape\"&&document.body.classList.contains(\"nav-open\"))closeNav(true);\n  if(e.key===\"Tab\"&&document.body.classList.contains(\"nav-open\")&&window.innerWidth<=1100){\n    var items=[].slice.call(document.querySelectorAll(\n      \".hud-rail nav button:not([hidden]),#navBtn\")).filter(function(x){return x.offsetParent!==null});\n    if(!items.length)return;\n    var first=items[0],last=items[items.length-1];\n    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}\n    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}\n  }\n});\nwindow.addEventListener(\"resize\",function(){\n  if(window.innerWidth>1100)closeNav();syncNavInert();});\nfunction hudGo(k,btn){\n  closeNav();\n  var el=document.querySelector('.card [data-i18n=\"'+k+'\"],details.fold [data-i18n=\"'+k+'\"]');\n  if(!el){msg(\"找不到该区块\");return;}\n  var c=el.closest('.card,details.fold')||el;\n  if((c.classList.contains('adv')||c.classList.contains('advonly'))&&\n     !document.body.classList.contains('advanced')){\n    msg('标准 · 高级已隐藏，切进阶查看');return;}\n  if(c.tagName==='DETAILS')c.open=true;\n  var reduced=false;\n  try{reduced=matchMedia(\"(prefers-reduced-motion: reduce)\").matches}catch(e){}\n  c.scrollIntoView({behavior:reduced?\"auto\":\"smooth\",block:\"start\"});\n  document.querySelectorAll('.hud-nav').forEach(function(n){\n    n.classList.remove('on');n.removeAttribute(\"aria-current\");});\n  if(btn){btn.classList.add('on');btn.setAttribute(\"aria-current\",\"true\");}\n  var head=c.querySelector(\"h2,summary\");\n  if(head){head.setAttribute(\"tabindex\",\"-1\");head.focus({preventScroll:true});}\n}\nfunction initScrollSpy(){\n  if(!window.IntersectionObserver)return;\n  var map={};\n  document.querySelectorAll(\".hud-nav\").forEach(function(b){\n    var sp=b.querySelector(\"[data-i18n]\");\n    if(sp)map[sp.getAttribute(\"data-i18n\")]=b;});\n  var obs=new IntersectionObserver(function(entries){\n    entries.forEach(function(en){\n      if(!en.isIntersecting)return;\n      var sp=en.target.querySelector(\"[data-i18n]\");if(!sp)return;\n      var btn=map[sp.getAttribute(\"data-i18n\")];if(!btn||btn.hidden)return;\n      document.querySelectorAll(\".hud-nav\").forEach(function(n){\n        n.classList.toggle(\"on\",n===btn);\n        if(n===btn)n.setAttribute(\"aria-current\",\"true\");\n        else n.removeAttribute(\"aria-current\");});\n    });\n  },{rootMargin:\"-20% 0px -65% 0px\"});\n  document.querySelectorAll(\"#stack>.card,#stack>details.fold\")\n    .forEach(function(c){obs.observe(c)});\n  window.__cfpulseSpy=obs;\n}\n/* multi-tab mode sync: other tab saved a mode -> follow it */\nwindow.addEventListener(\"storage\",function(e){\n  if(e.key===\"panelMode\"&&e.newValue&&e.newValue!==currentMode&&loaded){\n    cfg.panelMode=e.newValue;setMode(e.newValue);\n  }\n});\nif(window.BroadcastChannel){\n  try{var _bc=new BroadcastChannel(\"cfpulse-mode\");\n    _bc.onmessage=function(e){\n      if(e.data&&e.data!==currentMode&&loaded){cfg.panelMode=e.data;setMode(e.data);}};\n  }catch(e){}\n}\ndocument.querySelectorAll(\"label:not([for])\").forEach(function(l){\n  if(l.querySelector(\"input,select,textarea\"))return;\n  var n=l.nextElementSibling;\n  if(n&&/^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName)&&n.id)l.htmlFor=n.id;\n});\nsyncNavInert();\nfoldCards();\ntry{applyFx(localStorage.getItem(\"cfpulseFx\")!==\"off\")}catch(e){applyFx(true)}\nsetGate(false);\nrenumber();\ninitScrollSpy();\nload().catch(function(e){msg(\"加载失败：\"+e.message)});\n</script></body></html>\n".replaceAll("__CFPULSE_VERSION__", CFPULSE_VERSION).replace("</body>", PANEL_EXTRA + FX_SNIPPET + "</body>");
+const ADMIN_HTML = "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<title>CFPulse 订阅管理</title><script>try{document.documentElement.classList.add(localStorage.getItem(\"panelMode\")===\"advanced\"?\"pre-adv\":\"pre-std\")}catch(e){document.documentElement.classList.add(\"pre-std\")}</script>\n<style>\n:root{color-scheme:dark}\n*{box-sizing:border-box}\nhtml{scroll-behavior:smooth}\nbody{margin:0;min-height:100vh;color:var(--tx);font:15px/1.65 -apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background-attachment:fixed}\n.top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;border:1px solid var(--line);backdrop-filter:blur(10px)}\nh1{margin:0;color:transparent}\n.sub{max-width:760px}\n.card{border:1px solid var(--line);backdrop-filter:blur(10px)}\nh2{padding-left:12px;position:relative}\nh2:before{left:0;top:3px;bottom:3px;border-radius:4px}\n.grid{display:grid}\n.kv{word-break:break-all}\n.kv b{display:block;font-weight:500}\nlabel{display:block}\ninput[type=text],input[type=number],input[type=password],textarea,select{width:100%;border:1px solid rgba(96,165,250,.24);color:var(--tx);font:inherit;outline:none;transition:border-color .15s,box-shadow .15s}\ntextarea{resize:vertical}\n.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}\n.chk{display:flex;gap:9px;align-items:center;color:var(--tx);border:1px solid rgba(96,165,250,.16);cursor:pointer}\n.chk:hover{border-color:rgba(103,232,249,.4)}\n.chk input{width:17px;height:17px;accent-color:var(--ac);flex:none}\nbutton{color:#fff;border:0;font:inherit;cursor:pointer;transition:transform .12s,filter .12s}\nbutton:hover{filter:brightness(1.12)}\nbutton:active{transform:translateY(1px)}\nbutton.ghost{box-shadow:none;font-weight:500}\nbutton.danger{background:linear-gradient(135deg,#dc2626,#f43f5e);box-shadow:0 8px 22px rgba(220,38,38,.3)}\n.note{color:var(--mu)}\ntable{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}\ntd,th{border-bottom:1px solid rgba(96,165,250,.16);text-align:left;word-break:break-all}\nth{font-weight:500}\n.ok{color:var(--ok)}\n.bad{color:var(--bad)}\n#msg{position:fixed;left:50%;transform:translateX(-50%);background:rgba(4,20,38,.96);border:1px solid rgba(103,232,249,.45);display:none;z-index:9;box-shadow:0 14px 40px rgba(0,0,0,.45)}\n.bar{border-top:1px solid var(--line);display:flex;z-index:8}\ncode{word-break:break-all;padding:1px 6px;font-size:13px}\n.adv{display:none}\nbody.advanced .adv{display:block}\nlabel.adv,textarea.adv{display:none}\nbody.advanced label.adv,body.advanced textarea.adv{display:block}\n.clients{display:grid}\n.clients button.on{border-color:var(--ac2);color:#a5f3fc;background:rgba(34,211,238,.16);box-shadow:0 0 0 1px var(--ac2) inset}\n.subinfo{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:rgba(8,25,47,.55)}\n.subinfo code{color:#a5f3fc}\n.subinfo-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}\n.foot{text-align:center;color:var(--mu);font-size:13px}\n.foot a{color:#7dd3fc;text-decoration:none;margin:0 10px}\n.card.linkbox{margin-top:34px}\n.linkrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px 40px;max-width:860px;margin:0 auto;padding:22px 10px 26px;font-size:16px;text-align:center}\n.link-coffee{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:8px}\n.linkrow a.link-coffee{color:#facc15;font-weight:700}\n@media(max-width:640px){.linkrow{grid-template-columns:1fr;gap:16px;padding:18px 10px 22px}}\n.linkrow a{color:var(--tx);text-decoration:none}\n.linkrow a:hover{color:#7dd3fc}\n.link-soon{color:var(--mu);cursor:default}\ndetails.fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}\ndetails.fold>summary::-webkit-details-marker{display:none}\ndetails.fold>summary:before{border-radius:4px;flex:none}\ndetails.fold>summary:after{font-weight:500}\n@media(max-width:1100px){\n.bar{justify-content:stretch}\n.bar button{flex:1;padding:11px 6px}\n}\n/* HOLOGRAPHIC HUD v7: deep-space console, corner brackets, left rail, pulse monitor */\n:root{--theme-bg:radial-gradient(900px 520px at 70% -10%,rgba(14,165,233,.16),transparent 60%),radial-gradient(700px 600px at 0% 110%,rgba(34,211,238,.08),transparent 60%),linear-gradient(160deg,#01040a 0%,#020a18 55%,#01060f 100%);--line:rgba(56,189,248,.32);--tx:#e6f4ff;--mu:#7d94b3;--ac:#0ea5e9;--ac2:#22d3ee;--ok:#34d399;--bad:#fb7185}\nbody{background:var(--theme-bg);background-attachment:fixed}\nbody:before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;background-image:linear-gradient(rgba(56,189,248,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.045) 1px,transparent 1px),repeating-linear-gradient(0deg,rgba(125,211,252,.022) 0 1px,transparent 1px 4px);background-size:38px 38px,38px 38px,100% 4px}\nbody:after{content:'';position:fixed;inset:10px;pointer-events:none;z-index:6;border:1px solid rgba(56,189,248,.16)}\n@keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(34,211,238,.55)}70%{box-shadow:0 0 0 14px rgba(34,211,238,0)}100%{box-shadow:0 0 0 0 rgba(34,211,238,0)}}\n@keyframes hudBlink{0%,100%{opacity:1}50%{opacity:.25}}\n@keyframes hudDash{to{stroke-dashoffset:-240}}\n.hud-rail{position:fixed;left:0;top:0;bottom:0;width:184px;z-index:7;flex-direction:column;padding:24px 16px 20px;border-right:1px solid rgba(56,189,248,.28);background:var(--theme-bg);background-attachment:fixed;box-shadow:12px 0 40px rgba(0,0,0,.45)}\n.hud-logo{font-family:var(--mono);font-size:25px;font-weight:700;letter-spacing:.04em;color:#f0faff;display:flex;border-bottom:1px solid rgba(56,189,248,.22);white-space:nowrap}\n.hud-logo:before{color:var(--ac2);font-size:22px;text-shadow:0 0 14px rgba(34,211,238,.9)}\n.hud-logo span{font-size:8.5px;font-weight:500;letter-spacing:.16em;color:#38bdf8;white-space:nowrap}\n.hud-rail nav{display:flex;flex-direction:column;gap:6px;margin-top:20px}\n.hud-nav{all:unset;box-sizing:border-box;cursor:pointer;background:rgba(8,47,95,.18);box-shadow:none;color:#a9c3de;border:1px solid transparent;border-left:2px solid transparent;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));transition:all .15s}\n.hud-nav:hover{color:#e0f2fe;background:rgba(10,60,110,.22)}\n.hud-nav.on{color:#ecfeff;background:linear-gradient(90deg,rgba(8,90,140,.25),rgba(8,47,95,.16));border-color:rgba(56,189,248,.45);border-left-color:var(--ac2);box-shadow:none}\n.wrap{position:relative;z-index:1}\n.top{position:relative;border-radius:6px;gap:20px;border-color:rgba(56,189,248,.4);background:linear-gradient(120deg,rgba(4,24,46,.92),rgba(2,10,22,.88));box-shadow:0 0 0 1px rgba(34,211,238,.06),0 18px 50px rgba(0,0,0,.5),0 0 42px rgba(14,165,233,.12)}\n.top:before,.card:before{content:'';position:absolute;left:-1px;top:-1px;width:16px;height:16px;border-left:2px solid var(--ac2);border-top:2px solid var(--ac2);pointer-events:none}\n.top:after,.card:after{content:'';position:absolute;right:-1px;bottom:-1px;width:16px;height:16px;border-right:2px solid var(--ac2);border-bottom:2px solid var(--ac2);pointer-events:none}\nh1{display:flex;align-items:center;gap:14px;background:linear-gradient(90deg,#ffffff,#a5f3fc 60%,#38bdf8);-webkit-background-clip:text;background-clip:text}\nh1:before{content:'';width:11px;height:11px;flex:none;background:var(--ac2);transform:rotate(45deg);box-shadow:0 0 14px rgba(34,211,238,.95);animation:pulseRing 2.4s ease-out infinite}\n.sub{margin-top:7px}\n.pulse-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}\n.pulse-strip span{position:relative;padding:15px 18px 13px;border-radius:6px;border:1px solid rgba(56,189,248,.34);background:linear-gradient(160deg,rgba(4,24,46,.9),rgba(2,10,22,.88));color:#9fc6e8;font-size:12.5px;letter-spacing:.08em;box-shadow:inset 0 0 24px rgba(14,165,233,.07)}\n.pulse-strip span:before{content:'';position:absolute;left:-1px;top:-1px;width:12px;height:12px;border-left:2px solid var(--ac2);border-top:2px solid var(--ac2)}\n.pulse-strip b{display:block;font-size:24px;line-height:1.15;color:#f0faff;text-shadow:0 0 16px rgba(34,211,238,.55)}\n.card{position:relative;border-radius:6px;border-color:rgba(56,189,248,.3);background:linear-gradient(165deg,rgba(4,20,40,.9),rgba(2,9,20,.88));box-shadow:0 16px 44px rgba(0,0,0,.46),inset 0 0 30px rgba(14,165,233,.05);transition:border-color .18s,box-shadow .18s}\n.card:hover{border-color:rgba(103,232,249,.55);box-shadow:0 18px 48px rgba(0,0,0,.5),0 0 30px rgba(34,211,238,.14)}\nh2{text-transform:uppercase;color:#a5f3fc;margin:0 0 16px;padding:0 0 10px;border-bottom:1px solid rgba(56,189,248,.2);display:flex;align-items:center;gap:10px}\nh2:before{content:'';display:none;position:static;width:auto;background:none;color:var(--ac2);text-shadow:0 0 10px rgba(34,211,238,.8)}\n.grid{grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}\n.kv{padding:11px 13px;border-radius:4px;border:1px solid rgba(96,165,250,.16);box-shadow:none;background:rgba(1,8,18,.82);font-size:13.5px}\n.kv b{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#38bdf8;margin-bottom:4px}\nlabel{margin:15px 0 6px}\ninput[type=text],input[type=number],input[type=password],textarea,select{padding:10px 12px;border-radius:4px;font-size:14px;background:rgba(1,7,16,.92);border-color:rgba(56,189,248,.3)}\ninput:focus,textarea:focus,select:focus{border-color:var(--ac2);box-shadow:0 0 0 1px rgba(34,211,238,.55),0 0 18px rgba(34,211,238,.22)}\ntextarea{min-height:76px}\n.chk{padding:10px 13px;margin:7px 0;border-radius:4px;background:rgba(1,9,20,.66)}\n.chk:has(input:checked){border-color:rgba(34,211,238,.65);background:rgba(6,44,70,.55);box-shadow:inset 0 0 18px rgba(14,165,233,.12)}\nbutton{padding:10px 20px;border-radius:4px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));background:linear-gradient(120deg,#0369a1,#06b6d4 60%,#2563eb);box-shadow:0 0 22px rgba(34,211,238,.32);font-family:var(--mono)}\nbutton.ghost{background:rgba(2,14,28,.8);border:1px solid rgba(56,189,248,.42);color:#bae6fd}\nbutton.ghost:hover{border-color:var(--ac2);color:#ecfeff;box-shadow:0 0 16px rgba(34,211,238,.25)}\nbutton.small{padding:8px 15px;border-radius:4px;font-size:12.5px}\n.clients{gap:9px}\n.note{font-size:12.5px;line-height:1.7}\nth{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#38bdf8}\ntd,th{padding:9px 8px}\ncode{border-radius:3px;background:rgba(8,47,73,.7);color:#a5f3fc;font-family:var(--mono)}\n.bar{border-radius:6px}\n#msg{border-radius:6px;font-family:var(--mono)}\ndetails.fold{padding:0}\ndetails.fold>summary{text-transform:uppercase;color:#a5f3fc}\ndetails.fold>summary:before{content:'';display:none;width:auto;height:auto;background:none;color:var(--ac2)}\ndetails.fold>*:not(summary){margin-left:24px;margin-right:24px}\ndetails.fold>*:last-child{margin-bottom:20px}\n.foot{margin:28px 0 6px;font-family:var(--mono);letter-spacing:.14em}\n::-webkit-scrollbar{width:10px;height:10px}\n::-webkit-scrollbar-track{background:#01060f}\n::-webkit-scrollbar-thumb{background:rgba(14,116,164,.65);border:2px solid #01060f;border-radius:6px}\n@media(max-width:1100px){\n.bar{left:50%}\n}\n@media(max-width:1100px){\n.wrap{padding:20px 16px 140px}\n.top{padding:22px 20px}\nh1{font-size:24px}\n.card{padding:20px 18px 17px}\ndetails.fold>summary{padding:17px 18px}\ndetails.fold>*:not(summary){margin-left:18px;margin-right:18px}\n.pulse-strip{grid-template-columns:repeat(2,1fr)}\n.bar{flex-wrap:wrap;border-radius:6px}\n}\n/* fixed-in-flow action bar (not floating) + node list */\n.bar{position:static;left:auto;right:auto;bottom:auto;transform:none;flex-wrap:wrap}\nbody{padding-bottom:0}\n/* SINGLE COLUMN + LEFT NAV v9 */\n/* compact action bar v10: small, right-aligned with content column, in-flow */\n.bar{max-width:940px;padding:0;background:transparent;border:0;box-shadow:none;backdrop-filter:none;justify-content:flex-end!important;gap:8px}\n.bar button{flex:none;padding:6px 14px;line-height:1.5;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px));box-shadow:none}\n.bar button.ghost{background:rgba(2,14,28,.55);border:1px solid rgba(56,189,248,.32);color:#a8c6e2}\n.bar button.danger{background:transparent;border:1px solid rgba(251,113,133,.38);color:#fda4af}\n.bar button.danger:hover{background:rgba(251,113,133,.12);color:#fecdd3}\n.bar button:not(.ghost):not(.danger):not(.hud-nav){box-shadow:0 6px 18px rgba(34,211,238,.22)}\n#msg{bottom:24px;padding:8px 14px;font-size:13px}\n@media(max-width:1100px){\n.bar{justify-content:center!important}\n}\n@media(max-width:640px){\n.bar button{padding:6px 10px;font-size:12px}\n}\n/* WIKI SINGLE COLUMN v11: clients -> status -> config -> advanced */\n.wrap{max-width:920px;margin:0 auto;padding:24px 18px 40px}\n.top{padding:20px 22px}\n.stack{display:flex;flex-direction:column;gap:14px;margin-top:18px}\n.card{margin:0}\n.clients{grid-template-columns:repeat(5,1fr)}\n.bar{margin:16px auto 30px}\nbody.fx-off:before,body.fx-off:after{display:none}\nbody.fx-off *,body.fx-off *:before,body.fx-off *:after{animation:none!important;transition:none!important;box-shadow:none;text-shadow:none}\nbody.fx-off{background:#020a18}\n/* LEFT NAV + WIKI SINGLE COLUMN v12: rail restored, content stays 01->02->03->04 single column */\n.hud-rail{display:flex}\n.wrap{margin-left:max(184px,calc((100vw - 722px)/2));margin-right:auto}\n.card,details.fold{scroll-margin-top:18px}\n/* LOGO ALIGN + MOBILE v13: icon and CFPulse same row, subtitle one line; mobile top nav */\n.hud-logo{flex-direction:row;align-items:center;gap:10px;padding:2px 4px 18px}\n.hud-logo:before{content:none}\n.hud-ico{font-style:normal;flex:none;font-size:27px;line-height:1;color:var(--ac2);text-shadow:0 0 14px rgba(34,211,238,.9)}\n.hud-word{display:flex;flex-direction:column;gap:4px;min-width:0}\n.hud-word b{font-size:23px;line-height:1;white-space:nowrap}\n@media(max-width:1100px){\n.hud-rail{display:flex;flex-direction:row;align-items:center;left:0;right:0;top:0;bottom:auto;width:auto;border-right:0;border-bottom:1px solid rgba(56,189,248,.3);box-shadow:0 10px 30px rgba(0,0,0,.45)}\n.hud-logo{flex:none;border-bottom:0}\n.hud-rail nav{scrollbar-width:none;-webkit-overflow-scrolling:touch}\n.hud-rail nav::-webkit-scrollbar{display:none}\n.hud-nav{flex:none}\n.wrap{margin-left:auto;margin-right:auto;padding:78px 16px 36px}\n}\n@media(max-width:640px){\n.top{padding:16px 14px;border-radius:12px}\nh1{line-height:1.3}\n.sub{font-size:12px}\n.stack{gap:10px;margin-top:12px}\n.card{padding:14px 12px 12px;border-radius:12px}\ndetails.fold>summary{padding:14px 12px}\ndetails.fold>*:not(summary){margin-left:12px;margin-right:12px}\n.clients{grid-template-columns:repeat(2,1fr);gap:7px}\n.clients button{min-height:44px;padding:10px 6px}\n.pulse-strip{grid-template-columns:repeat(2,1fr)}\n.grid{grid-template-columns:repeat(2,1fr);gap:7px}\n.kv{padding:7px 8px;font-size:12.5px}\ninput[type=text],input[type=number],input[type=password],textarea,select{padding:10px;min-height:44px}\ntextarea{min-height:64px}\nbutton{min-height:42px}\n.chk{min-height:40px;align-items:center}\n.chk input{width:20px;height:20px;flex:none}\n.row{gap:8px}\n.subinfo{padding:11px 12px}\n.subinfo code{font-size:12px}\n.bar{justify-content:stretch!important;gap:7px}\n.bar button{padding:9px 4px;white-space:nowrap}\n#msg{left:12px;right:12px;bottom:16px;text-align:center}\n.hud-logo{padding-right:10px}\n}\n@media(max-width:380px){\n.grid{grid-template-columns:1fr}\nh1{font-size:19px}\n.bar button{font-size:11.5px}\n}\n/* PREFERRED MODE PANELS + ADVANCED GATE v14 */\nbody:not(.advanced) .advonly{display:none!important}\nbody:not(.advanced) .hud-nav.adv-nav{display:none!important}\n#fxBtn,#modeBtn{border-radius:999px;padding:7px 16px;font-size:13px;letter-spacing:.04em;background:rgba(14,165,233,.10);border:1px solid rgba(56,189,248,.45);color:#bae6fd;transition:background .15s,border-color .15s,box-shadow .15s}\n#fxBtn:hover,#modeBtn:hover{background:rgba(14,165,233,.22);border-color:rgba(103,232,249,.8);box-shadow:0 0 14px rgba(34,211,238,.35)}\n#fxBtn.fx-on{color:#67e8f9;border-color:rgba(103,232,249,.7)}\nbody.advanced #modeBtn{background:rgba(34,211,238,.35);color:#fff;box-shadow:0 0 22px rgba(34,211,238,.8),inset 0 0 12px rgba(103,232,249,.6);transform:scale(1.06)}\n@keyframes advIn{0%{opacity:0;transform:translateY(26px) scale(.96);filter:blur(6px) brightness(2.2);box-shadow:0 0 0 rgba(34,211,238,0);border-color:rgba(103,232,249,.95)}45%{opacity:1;filter:blur(0) brightness(1.5);box-shadow:0 0 34px rgba(34,211,238,.95),inset 0 0 22px rgba(34,211,238,.35)}100%{opacity:1;transform:none;filter:none;box-shadow:0 0 0 rgba(34,211,238,0)}}\n@keyframes scanDown{0%{top:-4%;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:104%;opacity:0}}\nbody.mode-anim::after{content:\"\";position:fixed;left:0;right:0;height:90px;pointer-events:none;z-index:60;background:linear-gradient(180deg,transparent,rgba(34,211,238,.16) 55%,rgba(103,232,249,.85) 98%,#a5f3fc);filter:drop-shadow(0 0 14px rgba(34,211,238,.9));animation:scanDown 1.1s cubic-bezier(.6,0,.3,1) both}\nbody.mode-anim .card{animation:advIn .7s cubic-bezier(.2,.9,.25,1.15) both;animation-delay:var(--advd,0ms)}\n@keyframes advOut{0%{opacity:1;transform:none;filter:none}40%{opacity:1;filter:brightness(1.8);box-shadow:0 0 30px rgba(34,211,238,.9)}100%{opacity:.25;transform:translateY(-18px) scale(.97);filter:blur(4px)}}\n@keyframes scanUp{0%{top:104%;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:-4%;opacity:0}}\nbody.mode-anim-rev .card{animation:advOut .65s ease-in both;animation-delay:var(--advd,0ms)}\nbody.mode-anim-rev::after{content:\"\";position:fixed;left:0;right:0;height:90px;pointer-events:none;z-index:60;background:linear-gradient(0deg,transparent,rgba(34,211,238,.16) 55%,rgba(103,232,249,.85) 98%,#a5f3fc);filter:drop-shadow(0 0 14px rgba(34,211,238,.9));animation:scanUp .9s cubic-bezier(.6,0,.3,1) both}\n.pmode-desc{margin:8px 0 2px;padding:9px 12px;border:1px solid rgba(56,189,248,.35);border-left:3px solid var(--ac2);border-radius:8px;background:rgba(8,47,73,.45);font-size:13px}\n.pmode-panel[hidden]{display:none!important}\n/* GLOBAL TYPOGRAPHY v15: CJK UI + Latin display + mono data */\n:root{--font-ui:'HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC','Source Han Sans SC',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--font-display:'Segoe UI Variable Display','SF Pro Display',Inter,'HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI','Noto Sans SC',system-ui,sans-serif;--mono:'Cascadia Code','JetBrains Mono','SF Mono',ui-monospace,Menlo,Consolas,'HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',monospace}\nhtml{-webkit-text-size-adjust:100%;text-size-adjust:100%}\nbody{font-family:var(--font-ui);font-size:14.5px;line-height:1.68;letter-spacing:.01em;font-kerning:normal;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}\nbutton,input,select,textarea{font-family:var(--font-ui)}\ncode,pre,.subinfo code,.kv b{font-family:var(--mono);font-variant-numeric:tabular-nums}\nh1{font-family:var(--font-display);font-size:29px;font-weight:760;line-height:1.22;letter-spacing:.015em}\nh2{font-family:var(--font-ui);font-size:15px;font-weight:720;line-height:1.45;letter-spacing:.075em}\n.sub{font-size:13px;line-height:1.7;letter-spacing:.015em;color:#93aec9}\n.hud-logo,.hud-word b{font-family:var(--font-display)}\n.hud-word b{font-weight:760;letter-spacing:.025em}\n.hud-nav{font-family:var(--font-ui);font-size:13.5px;font-weight:560;line-height:1.5;letter-spacing:.025em}\nlabel{font-size:13px;font-weight:620;line-height:1.55;letter-spacing:.015em;color:#c9def2}\n.note,.pmode-desc,#kvstate{font-family:inherit;font-size:12.5px;font-weight:400;line-height:1.68;letter-spacing:.012em;color:#91a9c4}\n.pmode-desc{color:#b9e4f7}\ninput[type=text],input[type=number],input[type=password],select{font-size:14px;line-height:1.55;letter-spacing:.01em}\ntextarea{font-family:var(--mono);font-size:13px;line-height:1.68;letter-spacing:0}\ninput::placeholder,textarea::placeholder{font-family:var(--font-ui);letter-spacing:.01em;color:#718da9}\nbutton{font-size:13.5px;font-weight:650;line-height:1.45;letter-spacing:.025em}\n.clients button{font-family:var(--font-display);font-size:13.5px;font-weight:680;letter-spacing:.018em}\n.chk{font-size:13.5px;font-weight:560;line-height:1.55;letter-spacing:.012em}\ndetails.fold>summary{font-family:var(--font-ui);font-size:15px;font-weight:690;line-height:1.5;letter-spacing:.025em}\n.pulse-strip b{font-family:var(--font-display);font-weight:760;letter-spacing:.02em;font-variant-numeric:tabular-nums}\n.pulse-strip span,.kv{line-height:1.62;letter-spacing:.012em}\n.subinfo{line-height:1.65;letter-spacing:.012em}\n.bar button{font-size:12.5px;font-weight:680;letter-spacing:.035em}\n#msg{font-weight:600;line-height:1.6;letter-spacing:.015em}\n::selection{background:rgba(34,211,238,.34);color:#fff}\n@media(max-width:640px){\nbody{font-size:14.5px;line-height:1.66}\nh1{font-size:21px;letter-spacing:.01em}\nh2{font-size:14.5px;letter-spacing:.055em}\n.clients button{font-size:13px}\ninput[type=text],input[type=number],input[type=password],textarea,select{font-size:16px}\ntextarea{font-size:15px}\n.bar button{font-size:12.5px}\n}\n/* FOLD INPUT OVERFLOW FIX v16: width:100% + side margins overflowed ProxyIP select/textarea */\n.stack,.card,details.fold{min-width:0;max-width:100%}\n.card input[type=text],.card input[type=number],.card input[type=password],.card textarea,.card select{max-width:100%;min-width:0}\ndetails.fold>*:not(summary){box-sizing:border-box;max-width:calc(100% - 48px)}\ndetails.fold>input[type=text],details.fold>input[type=number],details.fold>input[type=password],details.fold>textarea,details.fold>select,details.fold>table{width:calc(100% - 48px)!important;max-width:calc(100% - 48px)}\ndetails.fold label,details.fold .note{overflow-wrap:anywhere}\n@media(max-width:1100px){\ndetails.fold>*:not(summary){max-width:calc(100% - 36px)}\ndetails.fold>input[type=text],details.fold>input[type=number],details.fold>input[type=password],details.fold>textarea,details.fold>select,details.fold>table{width:calc(100% - 36px)!important;max-width:calc(100% - 36px)}\n}\n@media(max-width:640px){\ndetails.fold>*:not(summary){max-width:calc(100% - 24px)}\ndetails.fold>input[type=text],details.fold>input[type=number],details.fold>input[type=password],details.fold>textarea,details.fold>select,details.fold>table{width:calc(100% - 24px)!important;max-width:calc(100% - 24px)}\n}\n/* UI CONSISTENCY v17: one numbering scheme 01-13 nav=card, aligned titles, no overflow */\n.hud-rail nav{overflow-y:auto;min-height:0;padding-right:2px;scrollbar-width:thin}\n.hud-nav{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 11px}\n.nav-num{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.06em;color:#67e8f9;min-width:20px}\n.hud-nav.on .nav-num{color:#ecfeff}\n.card{padding:22px 24px 20px}\n.card h2,details.fold>summary{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;line-height:1.45;letter-spacing:.04em;color:#f0f7ff;text-transform:none}\n.card h2{margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid rgba(56,189,248,.2)}\n.card-num{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.06em;line-height:1.2;color:#67e8f9;border:1px solid rgba(56,189,248,.45);border-radius:4px;padding:5px 8px;background:rgba(8,47,73,.55);flex:none}\ndetails.fold>summary{padding:22px 24px}\ndetails.fold[open]>summary{padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(56,189,248,.2)}\ndetails.fold>summary:after{content:'▸';margin-left:auto;color:var(--mu);font-size:14px;flex:none}\ndetails.fold[open]>summary:after{content:'▾'}\n.pulse-strip{margin:0 0 14px}\n.top>div{min-width:0}\n.top .row{flex-wrap:wrap;min-width:0}\nh1{flex-wrap:wrap}\n.stack>*{min-width:0;max-width:100%}\n.grid>*{min-width:0}\n#latencytable,#sourcestable,#proxyiptable,#streamtable{overflow-x:auto;max-width:100%}\ncode,pre{overflow-wrap:anywhere}\nselect{text-overflow:ellipsis}\n.bar{width:min(884px,calc(100% - 36px));margin-left:calc(max(184px,(100vw - 722px)/2) + 18px);margin-right:auto}\n@media(max-width:1100px){\n.hud-nav{gap:7px}\n.bar{width:calc(100% - 32px);margin-left:auto;margin-right:auto}\n}\n@media(max-width:640px){\ndetails.fold[open]>summary{padding-bottom:10px;margin-bottom:12px}\n.card h2{margin-bottom:12px;padding-bottom:10px}\n.card-num{font-size:11px;padding:4px 7px}\n.bar{width:calc(100% - 20px)}\n}\n/* MOBILE DRAWER + TOAST v20: slim header, drawer nav, toast never off-screen */\n#navBtn{display:none}\n#navBackdrop{display:none}\nhtml,body{overflow-x:clip;max-width:100%}\n#msg{box-sizing:border-box;width:max-content;max-width:min(640px,calc(100vw - 24px));overflow-wrap:anywhere;word-break:break-word;text-align:center}\n.subinfo code{overflow-wrap:anywhere;word-break:break-all}\n.top .row{max-width:100%}\n.top select{max-width:100%}\ntable{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}\n@media(max-width:1100px){\n.hud-rail{justify-content:space-between}\n.hud-logo{border-right:0;padding-right:2px}\n#navBtn{display:flex;align-items:center;justify-content:center;flex:none;margin-left:auto;background:rgba(8,47,73,.55);border:1px solid rgba(56,189,248,.45);color:#a5f3fc;line-height:1;cursor:pointer}\n.hud-rail nav{position:fixed;left:0;bottom:0;margin:0;flex-direction:column;overflow-y:auto;overflow-x:hidden;background:var(--theme-bg);background-attachment:fixed;border-right:1px solid rgba(56,189,248,.35);box-shadow:18px 0 44px rgba(0,0,0,.55);transform:translateX(-105%);transition:transform .24s ease;z-index:7}\nbody.nav-open .hud-rail nav{transform:translateX(0)}\n/* closed drawer is off-screen AND unfocusable: visibility\n   removes it from tab order/AT, inert (syncNavInert) backs it */\n.hud-rail nav{visibility:hidden;transition:transform .24s ease,visibility 0s .24s}\nbody.nav-open .hud-rail nav{visibility:visible;transition:transform .24s ease}\n.hud-nav{width:100%;white-space:normal}\n#navBackdrop{display:block;position:fixed;background:rgba(0,4,12,.62);opacity:0;pointer-events:none;transition:opacity .24s ease;z-index:6}\nbody.nav-open #navBackdrop{opacity:1;pointer-events:auto}\nbody.nav-open{overflow:hidden}\n#msg{left:12px;right:12px;width:auto;max-width:none;transform:none;bottom:calc(16px + env(safe-area-inset-bottom))}\n}\n@media(max-width:640px){\n.wrap{padding:66px 10px calc(28px + env(safe-area-inset-bottom))}\n.top .row{width:100%}\n.top .row>*{flex:1 1 auto;min-width:0}\n.bar button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}\n}\n@media(prefers-reduced-motion:reduce){\n.hud-rail nav,#navBackdrop{transition:none}\n}\n/* MOBILE HEADER SWAP + COMPACT DRAWER v21: menu left, CFPulse right, smaller nav */\n@media(max-width:1100px){\n.hud-rail{height:50px;padding:5px 10px}\n#navBtn{order:1;width:38px;height:38px;margin:0 auto 0 0;font-size:18px;border-radius:5px}\n.hud-logo{order:2;margin-left:auto;padding:0 2px 0 10px}\n.hud-ico{font-size:20px}\n.hud-word b{font-size:17px}\n.hud-rail nav{top:50px;width:min(184px,68vw);padding:10px 9px calc(14px + env(safe-area-inset-bottom));gap:4px}\n.hud-nav{min-height:42px;padding:8px 10px;font-size:13px}\n#navBackdrop{inset:50px 0 0}\n.wrap{padding-top:64px}\n.card,details.fold{scroll-margin-top:60px}\n}\n@media(max-width:640px){\n.wrap{padding-top:62px}\n}\n/* STATUS TILE NOWRAP v22: keep HK/JP/SG/AI count titles on one line on phones */\n.pulse-strip>span{min-width:0}\n.pulse-strip b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}\n@media(max-width:640px){\n.pulse-strip{gap:8px}\n.pulse-strip>span{padding:12px 12px 11px!important;font-size:12px;line-height:1.55;letter-spacing:.02em}\n.pulse-strip b{font-size:clamp(17px,5vw,21px)!important;letter-spacing:0;line-height:1.2;margin-bottom:4px}\n}\n.hud-nav{white-space:nowrap}\n.hud-nav span[data-i18n]{white-space:nowrap;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}\n.nav-num{flex:none}\n/* BF-C: true standard mode + standard layout/wrap fixes */\nhtml.pre-std .advonly,html.pre-std .adv-block,html.pre-std .hud-nav.adv-nav{display:none}\nbody:not(.advanced) .adv-block{display:none}\nbody.booting .stack{opacity:.3;pointer-events:none}\n.panel-skeleton{display:none}\nbody.booting .panel-skeleton{display:grid;gap:10px;margin-top:18px}\n.panel-skeleton span{display:block;height:72px;border-radius:8px;border:1px solid rgba(56,189,248,.25);background:linear-gradient(100deg,rgba(8,47,73,.35) 40%,rgba(56,189,248,.16) 50%,rgba(8,47,73,.35) 60%);background-size:200% 100%;animation:bfShimmer 1.2s linear infinite}\n@keyframes bfShimmer{to{background-position:-200% 0}}\n@media(prefers-reduced-motion:reduce){.panel-skeleton span{animation:none}}\n.drawer-mode{display:none}\n@media(max-width:1100px){.drawer-mode{display:flex;margin-top:10px;border-top:1px solid rgba(56,189,248,.3)}}\n/* standard: short mode hint never wraps ugly */\n#modeHint{white-space:nowrap}\n.top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}\n.top .row{align-items:center;justify-content:flex-end;flex-wrap:nowrap}\n@media(max-width:1100px){.top{grid-template-columns:minmax(0,1fr)}.top .row{width:100%;justify-content:flex-start;flex-wrap:wrap}}\n.top h1{overflow-wrap:anywhere}\n.sub{overflow-wrap:anywhere;line-height:1.6}\n/* subscription rows: tag + ellipsis code + buttons, wrap cleanly */\n.sub-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;min-width:0}\n.sub-tag{flex:none;font-size:12px;color:#7dd3fc;border:1px solid rgba(56,189,248,.4);border-radius:4px;padding:2px 7px;white-space:nowrap}\n.sub-row code{flex:1 1 180px;min-width:0;max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-all}\n.sub-row button{flex:none}\n/* tiles: 6 tiles, no orphan row */\n.pulse-strip{grid-template-columns:repeat(3,1fr)}\n@media(max-width:640px){.pulse-strip{grid-template-columns:repeat(2,1fr)}}\n/* status kv values: ellipsis + title, no break-all shredding */\n.kv{min-width:0}\n.kv-v{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.path-lines{display:flex;flex-direction:column;gap:8px;min-width:0}.path-line{display:block;min-width:0;padding:10px 13px;border-radius:4px;border:1px solid rgba(96,165,250,.16);background:rgba(1,8,18,.82);font-size:13.5px;line-height:1.6;overflow-wrap:anywhere;word-break:break-all;user-select:text}.path-k{color:#38bdf8;white-space:nowrap}.path-v{overflow-wrap:anywhere;word-break:break-all;white-space:normal;user-select:text}\n/* summary chips: equal-ish, ellipsis + title */\n.cfg-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,190px));gap:6px}\n.cfg-chip{display:flex;justify-content:space-between;gap:6px;min-width:0;padding:5px 8px;border:1px solid rgba(96,165,250,.2);border-radius:6px;font-size:12px;line-height:1.5}\n.cfg-chip b{font-weight:560;white-space:nowrap}\n.cfg-chip i{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a5f3fc}\n.cfg-chip.wide{grid-column:1/-1}\n.dirty-mark{color:var(--ac2);font-size:12px;white-space:nowrap}\n.adv-warn{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;margin:8px 0;padding:8px 10px;border:1px solid rgba(56,189,248,.45);border-radius:8px;background:rgba(14,165,233,.06);font-size:12.5px;line-height:1.6}\n.adv-warn[hidden],.adv-warn:empty{display:none}\n.adv-warn b{color:var(--ac2);white-space:nowrap}\n.adv-warn span{overflow-wrap:anywhere;min-width:0}\n/* standard fields: equal width, aligned, clean wrap */\n.std-field{margin:14px 0 0;padding:0;border:0;min-width:0}\n.std-field legend{font-size:13px;font-weight:620;color:#c9def2;padding:0;margin-bottom:6px}\n.chk-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.chk-row .chk{margin:0;justify-content:center;white-space:nowrap}\n@media(max-width:420px){.chk-row{gap:6px}.chk-row .chk{padding:9px 4px;font-size:13px}}\n.clients{grid-template-columns:repeat(5,1fr)}\n.clients button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n@media(max-width:640px){\n  .clients{grid-template-columns:repeat(2,1fr)}\n  .clients button:last-child:nth-child(odd){grid-column:1/-1}\n  .top{padding:14px 12px}\n  .top .row{width:100%}\n  #modeHint{order:3;flex:1 1 100%;text-align:right}\n  .sub-row code{flex-basis:100%}\n}\n@media(max-width:380px){\n  h1{font-size:18px}\n  .top .row button{padding:8px 9px;font-size:12.5px}\n  .pulse-strip>span{padding:10px 9px}\n}\nlabel{overflow-wrap:anywhere}\n.note{overflow-wrap:anywhere}\n/* BF-E: layout/contrast/touch/table/sticky/print/forced-colors. Dark only: no light theme.\n   Breakpoints: desktop >1100, tablet <=1100, mobile <=640, narrow <=380. */\n:root{--line:rgba(56,189,248,.5)}\n.top,.card{backdrop-filter:none}\n.card>*{position:relative;z-index:1}\nbutton{min-height:40px}\nbutton:not(.ghost):not(.danger):not(.hud-nav){background:linear-gradient(120deg,#075985,#0e7490 60%,#1d4ed8);color:#fff}\n.hud-nav{min-height:40px}\n.chk{min-height:40px}\ninput[type=text],input[type=number],input[type=password],textarea,select{border-color:rgba(56,189,248,.48);min-height:40px}\nbutton:disabled{opacity:.5;cursor:not-allowed}\ninput[readonly]{border-style:dashed;color:var(--mu)}\n[aria-invalid=\"true\"]{border-color:#fb7185;box-shadow:0 0 0 1px rgba(251,113,133,.6)}\nbutton:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #67e8f9;outline-offset:2px}\n.hud-nav:focus-visible{outline-offset:-2px}\n.table-wrap{overflow:auto;max-height:420px;max-width:100%;border:1px solid rgba(96,165,250,.16);border-radius:6px;margin-top:10px}\n.table-wrap table{display:table;margin:0}\n.table-wrap thead th{position:sticky;top:0;background:#04101f;z-index:1}\ntd,th{overflow-wrap:anywhere;word-break:normal}\n.bar{position:sticky;bottom:10px;z-index:30;background:rgba(4,16,31,.94);border:1px solid rgba(96,165,250,.4);border-radius:12px;padding:10px;box-shadow:0 14px 40px rgba(0,0,0,.45)}\n.bar{position:relative;overflow:hidden}.bar.dirty{border-color:rgba(56,189,248,.65);box-shadow:0 0 0 1px rgba(56,189,248,.25),0 14px 40px rgba(0,0,0,.45)}.bar.dirty:before{content:\"\";position:absolute;inset:0;border-radius:inherit;padding:1px;background:conic-gradient(from var(--beam,0deg),transparent 0 72%,rgba(103,232,249,.95) 86%,transparent 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:beamCW 2.8s linear infinite;pointer-events:none}@property --beam{syntax:\"<angle>\";initial-value:0deg;inherits:false}@keyframes beamCW{to{--beam:360deg}}@media(max-width:640px){.ctrl-hint{display:none}}\n/* save bar: shrink to buttons, right-aligned to content column (no empty left) */\n.bar{width:fit-content;max-width:min(884px,calc(100% - 36px));margin-left:auto;margin-right:max(18px,calc(100vw - max(184px,(100vw - 722px)/2) - 902px));justify-content:flex-end!important}\n@media(max-width:1100px){.bar{width:fit-content;max-width:calc(100% - 32px);margin-left:auto;margin-right:16px}}\n@media(max-width:640px){.bar{max-width:calc(100% - 20px);margin-right:10px}.bar button{flex:none}}\n#msg{bottom:88px;z-index:60}\n#cfpulseFxCanvas{z-index:5}\ndetails.fold>*:not(summary){margin-left:24px;margin-right:24px}\n#outboundCard .ob-group{height:auto}\n#outboundCard .ob-chks label.chk{height:auto;min-height:40px;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4}\n#outboundCard #chainProfiles,#outboundCard #chainNodeRules{height:auto;min-height:76px}\ntextarea{font-size:16px}\n@media(max-width:640px){\n  .bar{bottom:calc(8px + env(safe-area-inset-bottom));padding:8px}\n  #msg{bottom:calc(84px + env(safe-area-inset-bottom))}\n  textarea{font-size:16px}\n}\n\n@media(forced-colors:active){\n  .card,.top,.bar,.kv,.subinfo{border:1px solid CanvasText}\n  button{border:1px solid ButtonText}\n  .hud-nav.on{outline:2px solid Highlight}\n}\n@media print{\n  .hud-rail,.bar,#msg,#cfpulseFxCanvas,#navBtn,#navBackdrop,.panel-skeleton{display:none}\n  body{background:#fff;color:#000}\n  .wrap{margin:0;padding:0;max-width:none}\n  .card,details.fold{border:1px solid #999;background:#fff;color:#000;break-inside:avoid}\n  a{color:#000}\n}\n.skip-link{position:fixed;left:12px;top:-60px;z-index:100;background:#04101f;color:#a5f3fc;padding:10px 14px;border:1px solid #22d3ee;border-radius:6px;transition:top .15s}.skip-link:focus{top:12px}\nbody:not(.advanced) .bar [data-i18n=\"reset\"]{display:none}\n\n/* FONT UNIFY 2026-12-30: same level, same size/style */\nbody{font-family:var(--font-ui);font-size:14.5px;line-height:1.68;letter-spacing:.01em}\n.card h2,details.fold>summary{font-family:var(--font-ui);font-size:15px;font-weight:700;line-height:1.45;letter-spacing:.04em}\nlabel,.std-field legend,#outboundCard .ob-field label{font-family:var(--font-ui);font-size:13.5px;font-weight:600;line-height:1.55;letter-spacing:.012em}\n.chk,.chk-row .chk,#outboundCard .ob-chks label.chk{font-family:var(--font-ui);font-size:13.5px;font-weight:600;line-height:1.55;letter-spacing:.012em}\n#outboundCard .ob-title{font-family:var(--font-ui);font-size:13.5px;font-weight:700;line-height:1.45;letter-spacing:.04em}\ninput[type=text],input[type=number],input[type=password],select,textarea{font-family:var(--font-ui);font-size:14px;font-weight:400;line-height:1.55;letter-spacing:.01em}\ninput::placeholder,textarea::placeholder{font-family:var(--font-ui);font-size:14px;font-weight:400;line-height:1.55;letter-spacing:.01em}\nbutton,.clients button{font-family:var(--font-ui);font-size:13.5px;font-weight:650;line-height:1.45;letter-spacing:.025em}\nbutton.small,.bar button,.top .row button,#fxBtn,#modeBtn{font-family:var(--font-ui);font-size:12.5px;font-weight:650;line-height:1.45;letter-spacing:.025em}\n.note,.pmode-desc,#kvstate,.adv-warn,.sub{font-family:var(--font-ui);font-size:12.5px;font-weight:400;line-height:1.68;letter-spacing:.01em}\n.kv,.path-line,.cfg-chip,table,code,.subinfo code,#msg{font-size:13px;line-height:1.6;letter-spacing:.01em}\n#msg{font-family:var(--font-ui);font-weight:600}\n.kv b,th,.card-num,.nav-num,.sub-tag,.dirty-mark{font-family:var(--mono);font-size:11px;font-weight:700;line-height:1.4;letter-spacing:.08em}\n.hud-nav{font-family:var(--font-ui);font-size:13.5px;font-weight:600;line-height:1.5;letter-spacing:.025em}\n.pulse-strip>span,.pulse-strip span{font-family:var(--font-ui);font-size:12.5px;font-weight:400;line-height:1.55;letter-spacing:.02em}\n@media(max-width:640px){input[type=text],input[type=number],input[type=password],select,textarea{font-size:16px}input::placeholder,textarea::placeholder{font-size:16px}}\n.paren-note{font-size:.85em;font-weight:400;color:#7f95b3;letter-spacing:.01em}\n</style></head><body class=\"booting\"><a class=\"skip-link\" href=\"#main\">跳到主要内容</a><aside class=\"hud-rail\"><div class=\"hud-logo\"><i class=\"hud-ico\">⬡</i><div class=\"hud-word\"><b>CFPulse</b></div></div><button id=\"navBtn\" onclick=\"toggleNav()\" aria-label=\"菜单\" aria-expanded=\"false\" aria-controls=\"hudNav\">☰</button><nav id=\"hudNav\" aria-label=\"面板导航\">\n<button class=\"hud-nav on\" onclick=\"hudGo('clients',this)\"><span class=\"nav-num\">01</span><span data-i18n=\"clients\">客户端</span></button>\n<button class=\"hud-nav\" onclick=\"hudGo('status',this)\"><span class=\"nav-num\">02</span><span data-i18n=\"status\">系统状态</span></button>\n<button class=\"hud-nav\" onclick=\"hudGo('config',this)\"><span class=\"nav-num\">03</span><span data-i18n=\"config\">配置管理</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('preferred',this)\"><span class=\"nav-num\">04</span><span data-i18n=\"preferred\">优选订阅</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('types',this)\"><span class=\"nav-num\">05</span><span data-i18n=\"types\">优选设置</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('ech',this)\"><span class=\"nav-num\">06</span><span data-i18n=\"ech\">ECH 配置</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('proxyip',this)\"><span class=\"nav-num\">07</span><span data-i18n=\"proxyip\">ProxyIP</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('controls',this)\"><span class=\"nav-num\">08</span><span data-i18n=\"controls\">高级控制</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('custom',this)\"><span class=\"nav-num\">09</span><span data-i18n=\"custom\">自定义</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('paths',this)\"><span class=\"nav-num\">10</span><span data-i18n=\"paths\">路径一览</span></button>\n<button class=\"hud-nav adv-nav\" onclick=\"hudGo('outbound',this)\"><span class=\"nav-num\">11</span><span data-i18n=\"outbound\">出站签名</span></button>\n<button class=\"hud-nav\" onclick=\"hudGo('network',this)\"><span class=\"nav-num\">12</span><span data-i18n=\"network\">网络测试</span></button>\n<button class=\"hud-nav drawer-mode\" id=\"drawerModeBtn\" onclick=\"toggleMode()\" aria-pressed=\"false\">标准模式</button></nav></aside><div id=\"navBackdrop\" onclick=\"closeNav()\"></div><main class=\"wrap\" id=\"main\" tabindex=\"-1\">\n<div class=\"top\"><div><h1>CFPulse 订阅管理 <span style=\"font-size:12px;letter-spacing:.14em;color:#67e8f9;-webkit-text-fill-color:#67e8f9;vertical-align:middle\">__CFPULSE_VERSION__</span></h1>\n<div class=\"sub\">管理入口请勿泄露。当前 IP：<span id=\"cip\">检测中…</span></div></div>\n<div class=\"row\"><button class=\"ghost\" id=\"fxBtn\" onclick=\"toggleFx()\" title=\"页面特效开关\">动效：开</button><button class=\"ghost\" id=\"modeBtn\" onclick=\"toggleMode()\" title=\"进入进阶模式\">标准模式</button></div></div>\n\n<div class=\"panel-skeleton\" id=\"panelSkeleton\" aria-hidden=\"true\"><span></span><span></span><span></span></div><div class=\"stack\" id=\"stack\">\n<div class=\"card\"><h2><span class=\"card-num\">01</span><span data-i18n=\"clients\">客户端</span></h2>\n<div class=\"clients\" id=\"clients\"></div>\n<div class=\"subinfo\" id=\"subinfo\"><div class=\"subinfo-head\"><b id=\"subClientName\">—</b><span class=\"note\" id=\"subClientFmt\"></span></div><div class=\"sub-row\"><span class=\"sub-tag\">订阅</span><code id=\"suburl\">加载中…</code><button class=\"ghost small\" id=\"subShowBtn\" data-gate onclick=\"toggleSubShow()\" aria-pressed=\"false\">显示</button><button class=\"ghost small\" data-gate onclick=\"copySub()\">复制订阅</button></div></div>\n<label>默认订阅格式</label><p class=\"note\">客户端 UA 可识别时以 UA 为准，此项为无法识别时的默认。</p>\n<select id=\"client\" onchange=\"syncClientSelect(this.value)\"><option value=\"base64\">通用 Base64</option>\n<option value=\"clash\">Clash / Mihomo / Stash YAML</option>\n<option value=\"singbox\">sing-box JSON</option>\n<option value=\"surge\">Surge</option><option value=\"loon\">Loon</option>\n<option value=\"qx\">Quantumult X</option></select>\n</div>\n<div class=\"card\"><h2><span class=\"card-num\">02</span><span data-i18n=\"status\">系统状态</span></h2><div class=\"pulse-strip\"><span><b id=\"tileHK\">HK · …</b>香港</span><span><b id=\"tileJP\">JP · …</b>日本</span><span><b id=\"tileSG\">SG · …</b>新加坡</span><span><b id=\"tileUS\">US · …</b>美国</span><span><b id=\"tileOTHER\">其他 · …</b>其他地区</span><span><b id=\"tileAI\">总数 · …</b>下发</span></div><p class=\"note\" id=\"tileNote\"></p><div class=\"grid\" id=\"status\"></div><div class=\"adv-warn\" id=\"advWarn\" hidden></div></div>\n<div class=\"card\"><h2><span class=\"card-num\">03</span><span data-i18n=\"config\">配置管理</span></h2><p id=\"kvstate\" class=\"note\">检测 KV 状态中…</p>\n<p class=\"note\" id=\"kvHint\">未绑定 KV 时只读：Worker → Settings → Bindings 添加 KV namespace（变量名 <code>KV</code>）后重新部署。</p>\n<label for=\"region\">指定地区</label>\n<select id=\"region\"><option value=\"direct\">官方直连</option><option value=\"auto\">自动（按访问国家）</option><option value=\"HK\">香港</option><option value=\"TW\">台湾</option><option value=\"JP\">日本</option><option value=\"SG\">新加坡</option><option value=\"US\">美国</option><option value=\"KR\">韩国</option><option value=\"DE\">德国</option><option value=\"SE\">瑞典</option><option value=\"NL\">荷兰</option><option value=\"FI\">芬兰</option><option value=\"GB\">英国</option></select>\n<fieldset class=\"std-field\"><legend>运营商 <span class=\"note\" id=\"carrierHint\"></span></legend><div class=\"chk-row\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"carrierCM\"> 移动</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"carrierCU\"> 联通</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"carrierCT\"> 电信</label>\n</div></fieldset>\n<div class=\"pmode-panel std-field\" data-modes=\"aggregate generator random\">\n<label for=\"cfipCount\">节点上限（留空=全量）</label><input type=\"number\" id=\"cfipCount\" min=\"1\" placeholder=\"留空=全量\" inputmode=\"numeric\">\n</div>\n<div class=\"adv-block\"><fieldset class=\"std-field\"><legend>协议（统一订阅固定 VLESS）</legend><p class=\"note\">统一订阅形态固定 VLESS+WS+TLS，VLESS 锁定开启、不可关闭（关闭会使已下发节点失效）；Trojan/xhttp 仅旧构建器（cfboxSubMode 关）下发，统一订阅不下发。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableVless\" checked disabled> VLESS（WebSocket，统一订阅锁定开启）</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableTrojan\"> Trojan（WebSocket，仅旧构建器下发）</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableXhttp\"> xhttp（仅旧构建器下发，需自定义域名 + gRPC/HTTP2）</label>\n</fieldset><label for=\"xhttpPath\">xhttp 路径</label><input type=\"text\" id=\"xhttpPath\">\n<label>xhttp 模式</label><select id=\"xhttpMode\"><option value=\"packet-up\">packet-up（默认）</option><option value=\"stream-up\">stream-up</option><option value=\"stream-one\">stream-one</option><option value=\"auto\">auto</option></select>\n<label>Trojan 密码（留空保持现有；从未设置时用 UUID）</label>\n<input type=\"password\" id=\"trojanPassword\" placeholder=\"留空保持现有\" autocomplete=\"new-password\"><label class=\"chk\"><input type=\"checkbox\" id=\"clearTrojanPassword\"> 清除 Trojan 密码（回退用 UUID）</label></div>\n</div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">04</span><span data-i18n=\"preferred\">优选订阅</span></h2>\n<label>优选模式</label><select id=\"preferredMode\" onchange=\"applyPreferredMode();previewPreferred()\">\n<option value=\"aggregate\">汇聚</option>\n<option value=\"generator\">生成器</option>\n<option value=\"random\">随机</option>\n<option value=\"off\">关闭优选</option></select>\n<div class=\"pmode-desc\" id=\"preferredModeDesc\"></div>\n<div class=\"pmode-panel\" data-modes=\"aggregate\">\n<label>兜底源（单个文件 · IP:端口#备注，汇聚源不够时才抓）</label><input type=\"text\" id=\"cfipUrl\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\">\n</div>\n<div class=\"pmode-panel\" data-modes=\"generator\">\n<label>生成器域名（不带 https://）</label><input type=\"text\" id=\"generatorUrl\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"sub.cmliussss.net\">\n</div>\n<div class=\"pmode-panel\" data-modes=\"aggregate\">\n<label>汇聚源（每行一个 URL）</label>\n<textarea id=\"preferredSources\" placeholder=\"https://example.com/ips.txt\"></textarea>\n</div>\n<label>自定义优选（每行 IP/域名:端口#备注）</label>\n<textarea id=\"customIps\" placeholder=\"1.2.3.4:443#SG 新加坡 移动\"></textarea>\n<label>刷新间隔（小时）</label><input type=\"number\" id=\"updateInterval\" min=\"1\" max=\"720\" inputmode=\"numeric\">\n<label>原生节点名前缀</label><input type=\"text\" id=\"nodeNamePrefix\">\n<label>节点 SNI / Host 域名（新域名，须已绑定本 Worker；留空用访问域名）</label><input type=\"text\" id=\"sniDomain\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"new.example.com\">\n<label>备用域名（workers.dev 地址，备用节点排在主节点之后）</label><input type=\"text\" id=\"backupDomain\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"xxx.workers.dev\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"includeBackupDomain\"> 启用备用域名节点组</label><p class=\"note\">统一订阅形态不下发备用域名节点组；仅旧构建器生效。</p>\n<div class=\"pmode-panel\" data-modes=\"aggregate generator\">\n<div class=\"row\"><button class=\"ghost small\" data-gate onclick=\"testSources()\">优选池统计（已保存）</button><span class=\"note\" id=\"sourcesout\"></span></div>\n<div id=\"sourcestable\"></div>\n</div></div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">05</span><span data-i18n=\"types\">优选设置</span></h2>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includeNative\"> 启用原生地址</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includePreferredDomain\"> 启用优选域名</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includePreferredIp\"> 启用优选 IP</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"includeCustom\"> 启用自定义优选</label>\n<fieldset class=\"std-field\"><legend>IP 版本（仅优选节点） <span class=\"note\" id=\"ipHint\"></span></legend>\n<label class=\"chk\"><input type=\"checkbox\" id=\"ipV4\"> IPv4</label>\n<label class=\"chk\"><input type=\"checkbox\" id=\"ipV6\"> IPv6</label></fieldset>\n<label>运营商排除（仅优选节点）</label><input type=\"text\" id=\"carrierExclude\">\n<label>端口筛选（仅优选节点，留空不限）</label><input type=\"text\" id=\"filterPorts\">\n</div>\n<div class=\"card adv advonly\"><h2><span class=\"card-num\">06</span><span data-i18n=\"ech\">ECH 配置</span></h2>\n<label class=\"chk\"><input type=\"checkbox\" id=\"echEnabled\"> 启用 ECH</label><p class=\"note\">统一订阅形态固定动态 ECH（223.5.5.5）+ fp=chrome + ?ed=2048；本卡设置仅旧构建器生效。</p>\n<label>ECH 模式</label><select id=\"echMode\"><option value=\"dynamic\">动态（DoH 查询，默认 223.5.5.5）</option><option value=\"static\">静态（Worker 预取）</option></select>\n<label>DoH（客户端动态 ECH 用；服务端探测自动走边缘 DoH）</label><input type=\"text\" id=\"echClientDoh\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"https://223.5.5.5/dns-query\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"wsEarlyData\"> WS 路径加 ?ed=2048</label>\n<label>ECH 外层域名</label><input type=\"text\" id=\"echDomain\">\n<label>ALPN（xhttp 固定 h2）</label>\n<select id=\"alpn\"><option value=\"\">留空（默认）</option><option value=\"http/1.1\">http/1.1</option><option value=\"h2\">h2</option><option value=\"h3\">h3</option><option value=\"h3,h2\">h3,h2</option><option value=\"h2,http/1.1\">h2,http/1.1</option><option value=\"h3,h2,http/1.1\">h3,h2,http/1.1</option></select>\n<p class=\"note\">仅 443 节点；取不到配置时不注入。需客户端支持 ECH。</p>\n<div class=\"row\"><button class=\"ghost small\" data-gate onclick=\"testEch()\">检测 ECH 配置</button><span class=\"note\" id=\"echout\"></span></div></div>\n<div class=\"card adv advonly\"><h2><span class=\"card-num\">07</span><span data-i18n=\"proxyip\">ProxyIP</span></h2>\n<label>ProxyIP 模式</label><select id=\"proxyIpMode\" onchange=\"previewProxyIp()\">\n<option value=\"auto\">直连优先（失败走 ProxyIP）</option>\n<option value=\"always\">ProxyIP 优先（直连兜底）</option>\n<option value=\"off\">关闭</option></select>\n<label>ProxyIP 列表（每行 host[:端口]#备注）</label>\n<textarea id=\"proxyIps\" placeholder=\"proxyip.example.com#SG 新加坡\"></textarea>\n<p class=\"note\">⚠️ 第三方中转可见访问目标，仅 TLS 可透传；请用可信中转。</p>\n<label>选择策略</label><select id=\"proxyIpStrategy\" onchange=\"previewProxyIp()\">\n<option value=\"region\">地区匹配</option><option value=\"random\">随机</option><option value=\"first\">按列表顺序</option></select>\n<label>SOCKS5 兜底（host:port 或 socks5://user:pass@host:port；••• 表示已保存）</label>\n<input type=\"password\" id=\"socks5\" placeholder=\"1.2.3.4:1080\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\">\n<div class=\"row\" style=\"margin-top:10px\"><button class=\"ghost small\" data-gate onclick=\"testProxyIp()\">测试 ProxyIP 可用性</button><span class=\"note\" id=\"proxyipout\"></span></div>\n<div id=\"proxyiptable\"></div></div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">08</span><span data-i18n=\"controls\">高级控制</span></h2>\n<label class=\"chk\"><input type=\"checkbox\" id=\"ae\"> API 管理（默认关）</label>\n<p class=\"note\">开启后可通过 API 动态添加优选 IP，仅在需要时开启。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"rm\"> 地区匹配（默认开）</label><p class=\"note\">优选节点与 ProxyIP 按同地区匹配（HK 节点→HK ProxyIP）。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"qj\"> 降级控制（默认关）</label><p class=\"note\">直连失败后依次尝试 SOCKS5、ProxyIP。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"dkby\"> 仅 TLS（默认开）</label><p class=\"note\">统一订阅形态固定全 TLS；本开关仅旧构建器/自定义扩容生效。</p>\n<label class=\"chk\"><input type=\"checkbox\" id=\"yxby\"> 优选控制（默认开）</label><p class=\"note\">关闭后不下发优选节点（原生/自定义按各自开关）。</p>\n<label>单会话流量上限（MB，0=不限）</label><input type=\"number\" id=\"dataBudgetMB\" min=\"0\" max=\"1048576\" inputmode=\"numeric\">\n</div>\n<div class=\"card adv advonly\"><h2><span class=\"card-num\">09</span><span data-i18n=\"custom\">自定义</span></h2>\n<label>首页伪装 URL（留空为登录页；填了会顶掉登录入口，严格模式慎填）</label><input type=\"text\" id=\"camouflageUrl\" inputmode=\"url\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"https://example.com/\">\n<label>公开别名订阅路径（留空不启用）</label><input type=\"text\" id=\"subPath\" placeholder=\"/换成难猜的路径\" autocapitalize=\"none\" spellcheck=\"false\">\n<label class=\"chk\"><input type=\"checkbox\" id=\"enableSubAlias\"> 启用公开订阅别名（任何人凭路径可拿全部节点，无密码，慎开）</label>\n</div>\n<div class=\"card advonly\"><h2><span class=\"card-num\">10</span><span data-i18n=\"paths\">路径一览</span></h2><div class=\"path-lines\" id=\"paths\"></div></div><div class=\"card\"><h2><span class=\"card-num\">12</span><span data-i18n=\"network\">网络测试</span></h2>\n<div class=\"row\"><button class=\"ghost\" data-gate onclick=\"testLatency()\">延迟测试</button><button class=\"ghost\" data-gate onclick=\"testStreaming()\">测试流媒体 / AI</button><button class=\"ghost\" data-gate onclick=\"testSpeed()\">下载测速</button><span class=\"note\" id=\"latencyout\"></span><span class=\"note\" id=\"testout\"></span></div>\n<p class=\"note\">延迟为浏览器本地计时；流媒体 / AI 与下载测速为 Worker 出口结果，不等于节点连通。</p>\n<div id=\"latencytable\"></div>\n<div id=\"streamtable\"></div></div>\n\n</div>\n<div class=\"card linkbox\"><h2><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" style=\"vertical-align:-3px;margin-right:8px;color:#22d3ee\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/></svg>相关链接</h2>\n<div class=\"linkrow\"><a href=\"https://www.youtube.com/@sevblogtw\" target=\"_blank\" rel=\"noopener\">YouTube@sevblogtw</a><a href=\"https://github.com/SevBlog/CFPulse\" target=\"_blank\" rel=\"noopener\">GitHub@CFPulse</a><a href=\"https://www.sevblog.xyz/\" target=\"_blank\" rel=\"noopener\">Blogger@SevBlog</a><a class=\"link-coffee\" href=\"https://coffee-tip.pages.dev/\" target=\"_blank\" rel=\"noopener\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17 8h1a4 4 0 1 1 0 8h-1\"/><path d=\"M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z\"/><line x1=\"6\" x2=\"6\" y1=\"2\" y2=\"4\"/><line x1=\"10\" x2=\"10\" y1=\"2\" y2=\"4\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"4\"/></svg>Buy Me a Coffee</a></div></div>\n<div id=\"msg\" role=\"status\" aria-live=\"polite\"></div></main>\n<div class=\"bar\" id=\"saveBar\">\n<button class=\"ghost\" data-i18n=\"refresh\" onclick=\"refreshConfig()\">刷新配置</button>\n<button class=\"danger\" data-i18n=\"reset\" data-gate onclick=\"resetCfg()\">重置配置</button>\n<button data-i18n=\"save\" data-gate onclick=\"save()\">保存全部 <span class=\"ctrl-hint\">(Ctrl+S)</span></button></div>\n<script>\nvar base = location.pathname.replace(/\\/+$/,\"\");\nvar F = [\"alpn\",\"cfipUrl\",\"customIps\",\"cfipCount\",\"updateInterval\",\"dataBudgetMB\",\"nodeNamePrefix\",\"backupDomain\",\"sniDomain\",\"camouflageUrl\",\"subPath\",\"client\",\"carrierExclude\",\"filterPorts\",\"region\",\"proxyIpMode\",\"proxyIps\",\"proxyIpStrategy\",\"socks5\",\"echDomain\",\"echMode\",\"echClientDoh\",\"preferredMode\",\"preferredSources\",\"generatorUrl\",\"xhttpPath\",\"xhttpMode\"];\nvar C = [\"ae\",\"rm\",\"qj\",\"dkby\",\"yxby\",\"enableSubAlias\",\"includeNative\",\"includePreferredDomain\",\"includePreferredIp\",\"includeCustom\",\"includeBackupDomain\",\"enableVless\",\"enableTrojan\",\"enableXhttp\",\"echEnabled\",\"wsEarlyData\"];\nvar cfg = {}; var loaded=false; var saving=false;\nvar CLIENTS = [[\"CLASH\",\"clash\"],[\"STASH\",\"clash\"],[\"SURGE\",\"surge\"],[\"SING-BOX\",\"singbox\"],[\"LOON\",\"loon\"],[\"QUANTUMULT X\",\"qx\"],[\"V2RAY\",\"base64\"],[\"V2RAYNG\",\"base64\"],[\"NEKORAY\",\"base64\"],[\"Shadowrocket\",\"base64\"]];\nvar _msgT=null;function msg(t){var m=document.getElementById(\"msg\");if(!m)return;m.textContent=t;m.style.display=\"block\";clearTimeout(_msgT);_msgT=setTimeout(function(){m.style.display=\"none\"},4500)}\nfunction kv(k,v){return '<div class=\"kv\"><b>'+esc(k)+'</b><span class=\"kv-v\" title=\"'+esc(String(v).replace(/<[^>]*>/g,\"\"))+'\">'+v+'</span></div>'}\nfunction esc(v){return String(v==null?\"\":v).replace(/&/g,\"&amp;\").replace(/</g,\"&lt;\").replace(/>/g,\"&gt;\").replace(/\"/g,\"&quot;\").replace(/'/g,\"&#39;\")}\n/* ---- B: unified async foundation ---- */\nfunction ApiError(message,status,kind){var e=new Error(message);e.status=status||0;e.kind=kind||\"\";return e}\nvar _seq={};function nextSeq(name){_seq[name]=(_seq[name]||0)+1;return _seq[name]}\nfunction isCurrent(name,n){return _seq[name]===n}\nasync function apiFetch(path,opts){\n  opts=opts||{};\n  var timeout=opts.timeout||10000;\n  var ctl=new AbortController();var timedOut=false;\n  var to=setTimeout(function(){timedOut=true;ctl.abort()},timeout);\n  var onExtAbort=null;\n  if(opts.signal){if(opts.signal.aborted)ctl.abort();\n    else{onExtAbort=function(){ctl.abort()};opts.signal.addEventListener(\"abort\",onExtAbort,{once:true});}}\n  var r;\n  try{\n    r=await fetch(path,{method:opts.method||\"GET\",headers:opts.headers,body:opts.body,signal:ctl.signal});\n  }catch(e){\n    clearTimeout(to);if(onExtAbort)opts.signal.removeEventListener(\"abort\",onExtAbort);\n    if(timedOut)throw ApiError(\"请求超时（\"+Math.round(timeout/1000)+\"s），请重试\",0,\"timeout\");\n    if(e&&e.name===\"AbortError\")throw ApiError(\"已取消\",0,\"abort\");\n    throw ApiError(\"断网或无法连接服务器，请检查网络后重试\",0,\"network\");\n  }\n  if(opts.raw){clearTimeout(to);if(onExtAbort)opts.signal.removeEventListener(\"abort\",onExtAbort);return r;}\n  var d;try{d=await r.json();}catch(e){if(timedOut)throw ApiError(\"请求超时，请重试\",0,\"timeout\");d={};}\n  clearTimeout(to);if(onExtAbort)opts.signal.removeEventListener(\"abort\",onExtAbort);\n  if(r.status===401){msg(\"会话已过期，正在跳回登录…\");setTimeout(function(){location.href=\"/\"},600);\n    throw ApiError(\"会话已过期，请重新登录\",401,\"auth\");}\n  if(!r.ok){\n    var detail=d&&d.error?String(d.error):\"\";\n    if(r.status===403)throw ApiError(\"无权限（403）\"+(detail?\"：\"+detail:\"\"),403,\"forbidden\");\n    if(r.status===429)throw ApiError(\"请求太频繁（429），稍等一分钟再试\"+(detail?\"：\"+detail:\"\"),429,\"ratelimit\");\n    if(r.status>=500)throw ApiError(\"服务器错误（\"+r.status+\"）\"+(detail?\"：\"+detail:\"，请稍后重试\"),r.status,\"server\");\n    throw ApiError(detail||(\"请求失败（\"+r.status+\"）\"),r.status,\"http\");\n  }\n  return d;\n}\nfunction apiJson(path,body,opts){opts=opts||{};opts.method=opts.method||\"POST\";\n  opts.headers={\"content-type\":\"application/json\"};opts.body=JSON.stringify(body||{});\n  return apiFetch(base+path,opts)}\n/* test buttons: anti-double-click, second click cancels */\nvar _busy={};\nasync function runTest(name,btn,label,fn){\n  if(_busy[name]){_busy[name].abort();return;}\n  var ctl=new AbortController();_busy[name]=ctl;\n  var old=btn?btn.textContent:\"\";\n  if(btn){btn.dataset.busy=\"1\";btn.textContent=\"取消\"+label;btn.setAttribute(\"aria-pressed\",\"true\");}\n  try{await fn(ctl.signal);}\n  catch(e){if(e&&e.kind===\"abort\")msg(label+\"已取消\");else throw e;}\n  finally{delete _busy[name];\n    if(btn){delete btn.dataset.busy;btn.textContent=old;btn.setAttribute(\"aria-pressed\",\"false\");}}\n}\nfunction btnOf(oc){return document.querySelector('button[onclick=\"'+oc+'\"]')}\n/* clipboard: awaited, failure is reported, placeholder never copied */\nasync function copyText(text,okMsg){\n  if(!text||text.indexOf(\"<redacted>\")>=0||text.indexOf(\"加载中\")>=0){\n    msg(\"当前是占位内容，不能复制；等加载完成或手动补全后再复制\");return false;}\n  try{\n    if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(text);\n    else throw new Error(\"no clipboard api\");\n    msg(okMsg||\"已复制\");return true;\n  }catch(e){\n    var ta=document.createElement(\"textarea\");ta.value=text;\n    ta.style.position=\"fixed\";ta.style.opacity=\"0\";document.body.appendChild(ta);\n    ta.select();var ok=false;\n    try{ok=document.execCommand(\"copy\")}catch(e2){}\n    ta.remove();\n    msg(ok?(okMsg||\"已复制\"):\"复制失败，请长按内容手动复制\");\n    return ok;\n  }\n}\n/* load gate: dangerous actions disabled until load() fills the form;\n   re-applied on every refresh, not only first load */\nfunction setGate(on){\n  document.querySelectorAll(\"[data-gate]\").forEach(function(b){b.disabled=!on;});\n  if(window.__cfpulseGateExtra)window.__cfpulseGateExtra(on);\n}\nfunction requireLoaded(action){\n  if(loaded)return true;\n  msg(\"配置未加载完成，已阻止\"+action);return false;\n}\nfunction clearTransient(){\n  [\"trojanPassword\",\"newAdminPass\"].forEach(function(id){\n    var e=document.getElementById(id);if(e)e.value=\"\";});\n  var ct=document.getElementById(\"clearTrojanPassword\");if(ct)ct.checked=false;\n  [\"latencyout\",\"testout\",\"proxyipout\",\"echout\",\"sourcesout\"].forEach(function(id){\n    var e=document.getElementById(id);if(e)e.textContent=\"\";});\n  [\"latencytable\",\"streamtable\",\"proxyiptable\",\"sourcestable\"].forEach(function(id){\n    var e=document.getElementById(id);if(e)e.innerHTML=\"\";});\n  var so=document.querySelector(\".ob-sign-out\");\n  if(so){so.textContent=\"\";so.style.display=\"none\";so.onclick=null;}\n  SUBSHOWN=false;renderSubRows();\n}\n/* ---- mode (C: server panelMode is the only source of truth) ---- */\nvar currentMode=\"standard\";var modeSaving=false;\nfunction setMode(mode){\n  var adv=mode===\"advanced\";currentMode=adv?\"advanced\":\"standard\";\n  var wasAdv=document.body.classList.contains(\"advanced\");document.body.classList.toggle(\"advanced\", adv);if(adv&&!wasAdv&&loaded){var cards=document.querySelectorAll(\".card\");cards.forEach(function(c,i){c.style.setProperty(\"--advd\",(i*70)+\"ms\")});document.body.classList.remove(\"mode-anim\");void document.body.offsetWidth;document.body.classList.add(\"mode-anim\");setTimeout(function(){document.body.classList.remove(\"mode-anim\")},1600);}\n  var b=document.getElementById(\"modeBtn\");\n  if(b){b.textContent=adv?\"进阶模式\":\"标准模式\";\n    b.title=adv?\"进入标准模式\":\"进入进阶模式\";\n    b.setAttribute(\"aria-pressed\",adv?\"true\":\"false\");}\n  var db=document.getElementById(\"drawerModeBtn\");\n  if(db){db.textContent=adv?\"进阶模式\":\"标准模式\";db.setAttribute(\"aria-pressed\",adv?\"true\":\"false\");}\n  var h=document.getElementById(\"modeHint\");\n  if(h)h.textContent=adv?\"进阶 · 全部显示\":\"标准 · 高级已隐藏\";\n  try{localStorage.setItem(\"panelMode\",currentMode)}catch(e){}\n  renumber();renderAdvWarn();\n}\nasync function toggleMode(){\n  if(modeSaving)return;\n  if(!requireLoaded(\"切换模式\"))return;\n  var prev=currentMode;\n  var next=prev===\"advanced\"?\"standard\":\"advanced\";\n  var anchor=captureAnchor();\n  setMode(next);restoreAnchor(anchor);\n  modeSaving=true;\n  try{\n    var d=await apiJson(\"/api/panel-mode\",{panelMode:next},{timeout:10000});\n    if(d&&d.cfgRev){_baseRev=d.cfgRev;cfg.cfgRev=d.cfgRev;}\n    if(d&&d.panelMode&&d.panelMode!==next)setMode(d.panelMode);\n    cfg.panelMode=currentMode;\n    if(window.BroadcastChannel){try{new BroadcastChannel(\"cfpulse-mode\").postMessage(currentMode)}catch(e){}}\n    msg(next===\"advanced\"?\"已切进阶模式\":\"已切标准模式\");\n  }catch(e){\n    setMode(prev);restoreAnchor(anchor);\n    msg(\"模式保存失败，已恢复：\"+e.message);\n  }finally{modeSaving=false;}\n}\nfunction captureAnchor(){\n  var cards=document.querySelectorAll(\"#stack>.card,#stack>details.fold\");\n  for(var i=0;i<cards.length;i++){var r=cards[i].getBoundingClientRect();\n    if(r.bottom>80)return{el:cards[i],off:r.top};}\n  return{el:null,off:0,y:window.scrollY};\n}\nfunction restoreAnchor(a){\n  if(!a)return;\n  requestAnimationFrame(function(){\n    if(a.el&&a.el.offsetParent!==null){\n      var r=a.el.getBoundingClientRect();\n      window.scrollBy({top:r.top-a.off,behavior:\"instant\"});\n    }else if(a.y!=null)window.scrollTo({top:a.y,behavior:\"instant\"});\n  });\n}\n/* numbering: nav and cards generated from the same visible list.\n   standard 01-04, advanced 01-12. */\nvar SECTIONS=[[\"clients\",\"客户端\"],[\"status\",\"系统状态\"],[\"config\",\"配置管理\"],\n[\"preferred\",\"优选订阅\"],[\"types\",\"优选设置\"],[\"ech\",\"ECH 配置\"],\n[\"proxyip\",\"ProxyIP\"],[\"controls\",\"高级控制\"],[\"custom\",\"自定义\"],\n[\"paths\",\"路径一览\"],[\"outbound\",\"出站签名\"],[\"network\",\"网络测试\"]];\nvar STD_SECTIONS=[\"clients\",\"status\",\"config\",\"network\"];\nfunction renumber(){\n  var adv=document.body.classList.contains(\"advanced\");\n  var visible=SECTIONS.filter(function(s){return adv||STD_SECTIONS.indexOf(s[0])>=0});\n  var num={};visible.forEach(function(s,i){num[s[0]]=(\"0\"+(i+1)).slice(-2)});\n  document.querySelectorAll(\".hud-nav\").forEach(function(b){\n    var sp=b.querySelector(\"[data-i18n]\");if(!sp)return;\n    var k=sp.getAttribute(\"data-i18n\");\n    var n=b.querySelector(\".nav-num\");if(n&&num[k])n.textContent=num[k];\n    b.hidden=!num[k];\n  });\n  document.querySelectorAll(\"#stack .card-num\").forEach(function(n){\n    var card=n.closest(\".card,details.fold\");if(!card)return;\n    var sp=card.querySelector(\"[data-i18n]\");if(!sp)return;\n    var k=sp.getAttribute(\"data-i18n\");if(num[k])n.textContent=num[k];\n  });\n}\n/* advanced-running warnings, short lines, saved config only */\nfunction renderAdvWarn(){\n  var el=document.getElementById(\"advWarn\");if(!el)return;\n  if(document.body.classList.contains(\"advanced\")||!loaded){el.hidden=true;return;}\n  var w=[];\n  if(cfg.echEnabled)w.push(\"ECH 已开\");\n  if(cfg.enableXhttp)w.push(\"xhttp 已开\");\n  if(cfg.homeChainEnabled)w.push(\"家宽已开\");\n  if(cfg.adminStrict)w.push(\"严格模式已开\");\n  if(cfg.enableSubAlias)w.push(\"公开别名已开\");\n  if(cfg.subSignEnabled)w.push(\"签名订阅已开\");\n  if(cfg.proxyIpMode&&cfg.proxyIpMode!==\"off\")w.push(\"ProxyIP 已开\");\n  if(cfg.socks5||cfg.hasSocks5)w.push(\"SOCKS5 已设\");\n  if(cfg.chainEnabled)w.push(\"家宽链式已开\");\n  if(cfg.carrierExclude)w.push(\"运营商排除已设\");\n  if(cfg.filterPorts)w.push(\"端口筛选已设\");\n  if(cfg.sniDomain)w.push(\"SNI 域名已设\");\n  if(cfg.backupDomain&&cfg.includeBackupDomain)w.push(\"备用域名已开\");\n  if(cfg.preferredMode&&cfg.preferredMode!==\"aggregate\")w.push(\"优选模式：\"+cfg.preferredMode);\n  if(!w.length){el.hidden=true;return;}\n  el.hidden=false;\n  el.innerHTML=\"<b>高级项运行中</b><span>\"+w.map(esc).join(\" · \")+\"</span>\";\n}\nvar PMODEDESC={\n  aggregate:\"汇聚：抓取汇聚源解析去重后按质量排序下发；条数不足时才抓兜底源。\",\n  generator:\"生成器：只取地址、端口、备注；不发送真实 UUID/域名。\",\n  random:\"随机：官方 CIDR 抽取，未测速（统一订阅形态不抽取，原生/自定义按各自开关）。\",\n  off:\"关闭优选：不下发优选节点，原生/自定义按各自开关。\"\n};\nfunction applyPreferredMode(){\n  var sel=document.getElementById(\"preferredMode\"); if(!sel)return;\n  var mode=sel.value;\n  document.querySelectorAll(\".pmode-panel\").forEach(function(p){\n    p.hidden = p.getAttribute(\"data-modes\").split(\" \").indexOf(mode)<0;\n  });\n  var d=document.getElementById(\"preferredModeDesc\");\n  if(d)d.textContent=PMODEDESC[mode]||\"\";\n}\nvar SELCLIENT=null;var SUBSHOWN=false;\nfunction renderClients(){\n  document.getElementById(\"clients\").innerHTML = CLIENTS.map(function(c){\n    var on=SELCLIENT&&SELCLIENT.name===c[0];\n    return '<button class=\"ghost small'+(on?\" on\":\"\")+'\" data-client=\"'+esc(c[0])+\n      '\" aria-pressed=\"'+(on?\"true\":\"false\")+'\" onclick=\"selectClient(\\''+c[0]+'\\',\\''+c[1]+'\\')\">'+esc(c[0])+'</button>';\n  }).join(\"\");\n}\n/* clicking a client only previews its subscription; the saved\n   default format (#client select) changes only via that select */\nfunction selectClient(name,fmt){\n  SELCLIENT={name:name,fmt:fmt};\n  document.querySelectorAll(\"#clients button\").forEach(function(b){\n    var on=b.getAttribute(\"data-client\")===name;\n    b.classList.toggle(\"on\",on);b.setAttribute(\"aria-pressed\",on?\"true\":\"false\");});\n  var n=document.getElementById(\"subClientName\"); if(n)n.textContent=name;\n  var f=document.getElementById(\"subClientFmt\");\n  if(f)f.textContent=name===\"CLASH 家宽\"?\"家宽链式 · Mihomo YAML\":\"预览 · 未改默认格式\";\n  renderSubRows();\n}\nfunction syncClientSelect(fmt){\n  var c=CLIENTS.filter(function(x){return x[1]===fmt})[0];\n  if(c)selectClient(c[0],c[1]);\n  markDirty();\n}\nfunction subUrl(client){\n  var u = location.origin + ((cfg&&cfg.subUrlPath)||(base+\"/sub\"));\n  var q = [];\n  if(client) q.push(\"client=\"+client);\n  if(cfg && cfg.hasSubToken) q.push(\"token=<redacted>\");\n  return u + (q.length ? \"?\"+q.join(\"&\") : \"\");\n}\nfunction maskSubUrl(u){\n  if(!u)return \"\";\n  return u.replace(/\\/[^/?#]{8,}(\\/sub)/,\"/••••••••$1\");\n}\nfunction renderSubRows(){\n  var fmt=SELCLIENT?SELCLIENT.fmt:\"\";\n  var main=loaded?subUrl(fmt):\"\";\n  var u=document.getElementById(\"suburl\");\n  if(u){u.textContent=main?(SUBSHOWN?main:maskSubUrl(main)):\"加载中…\";\n    u.title=main?(SUBSHOWN?main:\"订阅地址已掩码，点显示查看\"):\"\";}\n  var sb=document.getElementById(\"subShowBtn\");\n  if(sb){sb.textContent=SUBSHOWN?\"隐藏\":\"显示\";sb.setAttribute(\"aria-pressed\",SUBSHOWN?\"true\":\"false\");}\n}\nfunction toggleSubShow(){SUBSHOWN=!SUBSHOWN;renderSubRows();}\nasync function loadNodes(preview,signal){\n  var my=nextSeq(\"nodes\");\n  try{\n    var d=preview?await apiJson(\"/api/nodes/preview\",collect(),{timeout:30000,signal:signal})\n                 :await apiFetch(base+\"/api/nodes\",{timeout:30000,signal:signal});\n    if(!isCurrent(\"nodes\",my))return;\n    var by=d.byRegion||{};\n    if(!d.byRegion){by={HK:0,JP:0,SG:0,US:0,OTHER:0};\n      (d.nodes||[]).forEach(function(n){by[by[n.region]!=null?n.region:\"OTHER\"]++});}\n    [[\"tileHK\",\"HK\"],[\"tileJP\",\"JP\"],[\"tileSG\",\"SG\"],[\"tileUS\",\"US\"],[\"tileOTHER\",\"OTHER\"]]\n    .forEach(function(x){var e=document.getElementById(x[0]);\n      if(e)e.textContent=(x[1]===\"OTHER\"?\"其他\":x[1])+\" · \"+(by[x[1]]||0)+\" 个\";});\n    var ai=document.getElementById(\"tileAI\");\n    if(ai)ai.textContent=\"总数 · \"+d.total+\" 个\";\n    var note=document.getElementById(\"tileNote\");\n    if(note)note.textContent=d.coldFallback>0\n      ?\"冷启动兜底 \"+d.coldFallback+\" 个，池子刷新后自动更新\"\n      :(d.poolState===\"empty\"?\"优选池为空，当前为原生/兜底节点\":\"\");\n    if(preview)msg(\"预览模式 \"+(d.mode||\"\")+\" · \"+d.total+\" 个节点\"+(d.pool?\" · 优选池 \"+d.pool:\"\")+\"（未保存）\");\n  }catch(e){\n    if(!isCurrent(\"nodes\",my)||(e&&e.kind===\"abort\"))return;\n    [\"tileHK\",\"tileJP\",\"tileSG\",\"tileUS\",\"tileOTHER\",\"tileAI\"].forEach(function(id){\n      var el=document.getElementById(id);\n      if(el)el.textContent=el.textContent.replace(/·.*/,\"· —\");});\n    var note2=document.getElementById(\"tileNote\");\n    if(note2)note2.textContent=\"节点统计加载失败，未显示假零\";\n    if(preview)msg(\"节点预览失败：\"+e.message);\n  }\n}\nfunction previewPreferred(){\n  if(!requireLoaded(\"优选预览\"))return;\n  msg(\"优选模式预览中…\");loadNodes(true);\n}\nfunction fillField(f){\n  var el=document.getElementById(f);if(!el)return;\n  var v=cfg[f]==null?\"\":String(cfg[f]);\n  if(el.tagName===\"SELECT\"&&v!==\"\"&&\n     ![].some.call(el.options,function(o){return o.value===v})){\n    var o=document.createElement(\"option\");o.value=v;\n    o.textContent=v+\"（已保存的未知值）\";o.dataset.unknown=\"1\";\n    el.appendChild(o);\n  }\n  el.value=v;\n}\nasync function load(){\n  var my=nextSeq(\"load\");\n  loaded=false;setGate(false);clearTransient();\n  var d;\n  try{d=await apiFetch(base+\"/api/status\",{timeout:15000});}\n  catch(e){if(isCurrent(\"load\",my)){document.body.classList.remove(\"booting\");var sk2=document.getElementById(\"panelSkeleton\");if(sk2)sk2.remove();msg(\"配置加载失败：\"+e.message+\"，保存已阻止，请刷新重试\");}return;}\n  if(!isCurrent(\"load\",my))return;\n  cfg=d.config;\n  var _loc=[d.status.country,d.status.regionName,d.status.city].filter(function(x,i,arr){return x&&arr.indexOf(x)===i;}).join(\" \");\n  document.getElementById(\"cip\").textContent=(d.status.clientIp||\"未知\")+(_loc?\" · \"+_loc:\"\");\n  document.getElementById(\"status\").innerHTML =\n    kv(\"Worker 地区\", esc(d.status.colo||\"-\")) + kv(\"访问地\", esc((d.status.country||\"-\")+(d.status.city?\" \"+d.status.city:\"\"))) +\n    kv(\"检测方式\", esc(d.status.detectMethod||\"官方直连\")) +\n    kv(\"生效地区\", esc(d.status.effectiveRegion||\"auto\")) +\n    kv(\"KV\", cfg.kvBound?\"已绑定\":\"未绑定\") +\n    kv(\"ProxyIP\", d.status.proxyIpCount ? esc(\"就近\"+(d.status.smartRegionName||d.status.smartRegion||\"\")) : \"未配置\") +\n    kv(\"同地区优选\", esc((d.status.sameRegionPreferredCount||0)+\" 个\")) +\n    kv(\"ECH\", esc(d.status.ech||\"未启用\")) +\n    kv(\"源池\", esc((d.status.preferredPool||0)+\" 个\")) +\n    kv(\"版本\", esc(d.version||\"\"));\n  var _kvh=document.getElementById(\"kvHint\");if(_kvh)_kvh.hidden=!!cfg.kvBound;\n  document.getElementById(\"kvstate\").textContent = cfg.kvBound\n    ? \"KV 已绑定，保存后立即生效。\"\n    : \"KV 未绑定，保存不可用。\";\n  F.forEach(fillField);\n  C.forEach(function(f){var e=document.getElementById(f);if(e)e.checked = !!cfg[f];});\n  document.getElementById(\"ipV4\").checked = cfg.ipVersion !== \"v6\";\n  document.getElementById(\"ipV6\").checked = cfg.ipVersion !== \"v4\";\n  var carriers = String(cfg.carrierInclude||\"\");\n  document.getElementById(\"carrierCM\").checked = !carriers || carriers.includes(\"移动\");\n  document.getElementById(\"carrierCU\").checked = !carriers || carriers.includes(\"联通\");\n  document.getElementById(\"carrierCT\").checked = !carriers || carriers.includes(\"电信\");\n  syncCarrierIpHints();\n  /* server panelMode is the only source; localStorage was only an\n     anti-flash cache read before first paint */\n  setMode(cfg.panelMode===\"advanced\"?\"advanced\":\"standard\");\n  applyPreferredMode();\n  var _subPath=(cfg&&cfg.subUrlPath)||(base+\"/sub\");\n  var _alias=!!(cfg&&cfg.enableSubAlias&&cfg.subPath);\n  var _type=_alias?\"公开别名路径\":\"UUID 路径\";\n  var _curPath=_alias?cfg.subPath:_subPath.replace(/^\\//,\"\").replace(/\\/sub$/,\"\");\n  var _access=location.origin+(_alias?cfg.subPath:_subPath);\n  function _pline(k,v){return '<div class=\"path-line\"><span class=\"path-k\">'+esc(k)+'：</span><span class=\"path-v\">'+esc(v)+'</span></div>'}\n  document.getElementById(\"paths\").innerHTML =\n    _pline(\"使用类型\",_type)+_pline(_alias?\"当前路径\":\"UUID\",_curPath)+_pline(\"访问地址\",_access);\n  renderClients();\n  var dc=CLIENTS.filter(function(c){return c[1]===cfg.client})[0]||CLIENTS[6];\n  selectClient(dc[0],dc[1]);\n  loaded=true;setGate(true);document.body.classList.remove(\"booting\");document.documentElement.classList.remove(\"pre-std\",\"pre-adv\");var sk=document.getElementById(\"panelSkeleton\");if(sk)sk.remove();\n  renderSubRows();snapshotSaved();\n  if(window.__cfpulseLoaded)window.__cfpulseLoaded();\n  loadNodes();\n}\nfunction syncCarrierIpHints(){\n  var cs=[\"carrierCM\",\"carrierCU\",\"carrierCT\"].filter(function(id){\n    var e=document.getElementById(id);return e&&e.checked;}).length;\n  var ch=document.getElementById(\"carrierHint\");\n  if(ch)ch.textContent=(cs===0||cs===3)?\"不限（全选/全不选相同）\":\"仅所选运营商\";\n  var v4=document.getElementById(\"ipV4\"),v6=document.getElementById(\"ipV6\");\n  var ih=document.getElementById(\"ipHint\");\n  if(ih&&v4&&v6)ih.textContent=(!v4.checked&&!v6.checked)?\"不限（全不选 = 双栈）\":\n    (v4.checked&&v6.checked)?\"双栈\":(v6.checked?\"仅 IPv6\":\"仅 IPv4\");\n}\nvar _savedSnap=\"\";var _savedObj=null;var _baseRev=\"\";\nfunction snapshotSaved(){\n  try{_savedObj=collect();_savedSnap=JSON.stringify(_savedObj);}\n  catch(e){_savedObj=null;_savedSnap=\"\";}\n  _baseRev=(cfg&&cfg.cfgRev)||\"\";\n  markDirty(true);\n}\n/* refresh must not silently swallow unsaved edits */\nfunction refreshConfig(){\n  var extra=false;\n  [\"newAdminPass\",\"currentAdminPass\"].forEach(function(id){\n    var e=document.getElementById(id);if(e&&e.value)extra=true;});\n  var adm=document.getElementById(\"adminStrictToggle\");\n  if(adm&&cfg&&!!adm.checked!==!!cfg.adminStrict)extra=true;\n  if(((loaded&&markDirty())||extra)&&\n     !confirm(\"有未保存修改，刷新配置将丢弃这些修改。继续刷新？\"))return;\n  load();\n}\nwindow.addEventListener(\"beforeunload\",function(e){\n  if(loaded&&markDirty()){e.preventDefault();e.returnValue=\"\";}\n});\nfunction markDirty(force){\n  var dirty=false;\n  if(loaded&&_savedSnap){\n    try{dirty=JSON.stringify(collect())!==_savedSnap;}catch(e){dirty=true;}\n  }\n  var bar=document.getElementById(\"saveBar\");\n  if(bar)bar.classList.toggle(\"dirty\",dirty);\n  if(loaded&&window._dirtyPrev!==undefined&&window._dirtyPrev!==dirty&&!window._savingNow)msg(dirty?\"已添加修改，未保存，请点保存全部\":\"修改已取消，已恢复保存状态\");\n  window._dirtyPrev=dirty;\n  return dirty;\n}\nvar NUM_RULES={cfipCount:[1,Infinity,\"节点上限\"],updateInterval:[1,720,\"刷新间隔\"],dataBudgetMB:[0,1048576,\"单会话流量上限\"],\n  subSignTtlHours:[1,8760,\"签名有效期\"],proxyIpTxtTtlSec:[60,86400,\"ProxyIP 缓存有效期\"]};\nfunction validateNumber(id){\n  var el=document.getElementById(id);if(!el)return null;\n  var rule=NUM_RULES[id];if(!rule)return Number(el.value);\n  var raw=String(el.value).trim();\n  var bad=(raw===\"\"&&id!==\"cfipCount\")||(raw!==\"\"&&(!/^-?\\d+$/.test(raw)||Number(raw)<rule[0]||Number(raw)>rule[1]));\n  el.setAttribute(\"aria-invalid\",bad?\"true\":\"false\");\n  if(bad){\n    var e=ApiError(id===\"cfipCount\" ? \"节点上限需填正整数，或留空表示全量节点\" : rule[2]+\"需填 \"+rule[0]+\"–\"+rule[1]+\" 的整数（空不等于 0）\",0,\"validate\");\n    e.field=id;throw e;\n  }\n  return raw===\"\" ? null : Number(raw);\n}\nfunction collect(){\n  var o={};\n  F.forEach(function(f){var el=document.getElementById(f);if(!el)return;\n    o[f] = el.type===\"number\" ? validateNumber(f) : el.value;});\n  C.forEach(function(f){var e=document.getElementById(f);if(e)o[f]=e.checked;});\n  var v4 = document.getElementById(\"ipV4\").checked, v6 = document.getElementById(\"ipV6\").checked;\n  o.ipVersion = (v4&&v6)||(!v4&&!v6) ? \"both\" : v6 ? \"v6\" : \"v4\";\n  var cs = [];\n  if(document.getElementById(\"carrierCM\").checked) cs.push(\"移动\");\n  if(document.getElementById(\"carrierCU\").checked) cs.push(\"联通\");\n  if(document.getElementById(\"carrierCT\").checked) cs.push(\"电信\");\n  o.carrierInclude = (cs.length===3||cs.length===0) ? \"\" : cs.join(\",\");\n  /* panelMode is NOT part of save-all; it saves alone on toggle */\n  o.defaultsVersion = 19;\n  var fp=document.getElementById(\"fp\");\n  if(fp&&o.fp!=null){\n    var fpv=String(o.fp).trim().toLowerCase();o.fp=fpv;\n    if([\"\",\"chrome\",\"firefox\",\"safari\",\"ios\",\"android\",\"edge\",\"randomized\"].indexOf(fpv)<0){\n      fp.setAttribute(\"aria-invalid\",\"true\");\n      var fe=ApiError(\"TLS 指纹只能填 chrome/firefox/safari/ios/android/edge/randomized（随机是 randomized，不是 random）\",0,\"validate\");\n      fe.field=\"fp\";throw fe;\n    }\n    fp.setAttribute(\"aria-invalid\",\"false\");\n  }\n  var tp = document.getElementById(\"trojanPassword\").value;\n  if(tp) o.trojanPassword = tp; var ct=document.getElementById(\"clearTrojanPassword\"); if(ct&&ct.checked&&!tp) o.clearTrojanPassword=true;\n  return o;\n}\nfunction reportCollectError(e){\n  msg(e.message);\n  if(e.field){var el=document.getElementById(e.field);\n    if(el){el.focus();el.scrollIntoView({block:\"center\"});}}\n}\nasync function save(){\n  if(!requireLoaded(\"保存（防清空）\"))return;\n  var _adm=document.getElementById(\"adminStrictToggle\");if(_adm&&window.cfg&&!!_adm.checked!==!!cfg.adminStrict){msg(\"严格模式未生效：请点「设置管理口令」按钮应用，保存全部不应用严格模式\");_adm.scrollIntoView({behavior:\"smooth\",block:\"center\"});return;}\n  if(saving){msg(\"正在保存，请稍候再操作\");return}\n  var payload;\n  try{payload=collect();}catch(e){reportCollectError(e);return;}\n  /* diff + baseRev: send only changed fields with the revision\n     this tab loaded; a stale tab gets 409 instead of rolling\n     back fields another tab saved meanwhile */\n  var diff={};\n  Object.keys(payload).forEach(function(k){\n    if(!_savedObj||JSON.stringify(payload[k])!==JSON.stringify(_savedObj[k]))\n      diff[k]=payload[k];});\n  if(!Object.keys(diff).length){msg(\"没有未保存修改\");return;}\n  diff.baseRev=_baseRev;\n  saving=true;\n  var btn=btnOf(\"save()\");var old=btn?btn.innerHTML:\"\";/* innerHTML: keep .ctrl-hint span so mobile media query still hides (Ctrl+S) after save success/failure */\n  if(btn){btn.disabled=true;btn.textContent=\"保存中…\";}\n  try{\n    var d=await apiJson(\"/api/config\",diff,{timeout:30000});\n    var warn=(d.warnings||[]).map(function(w){return w.message}).join(\"；\");\n    msg((d.subSignRotated?\"保存成功；签名已重新开启，旧签名链接已失效，密钥已轮换\":\"保存成功，客户端更新订阅后生效\")\n      +(warn?\"；注意：\"+warn:\"\"));\n    document.getElementById(\"trojanPassword\").value=\"\";\n    var ct2=document.getElementById(\"clearTrojanPassword\");if(ct2)ct2.checked=false;\n    saving=false;if(btn){btn.disabled=false;btn.innerHTML=old;}load();\n  }catch(e){\n    if(e&&e.status===409)msg(\"保存冲突：\"+e.message+\"（你的修改还在页面上，未被覆盖）\");\n    else msg(\"保存失败：\"+e.message);}\n  finally{saving=false;if(btn){btn.disabled=!loaded;btn.innerHTML=old;}}\n}\nasync function resetCfg(){\n  if(!loaded){msg(\"配置未加载完成，已阻止重置\");return;}\n  if(saving){msg(\"正在保存，请稍候再操作\");return}\n  if(!confirm(\"确定重置？将清掉全部已保存设置与密钥（仅管理口令与严格模式保留），不可恢复。\"))return;\n  saving=true;\n  try{\n    await apiFetch(base+\"/api/config\",{method:\"DELETE\",timeout:15000});\n    msg(\"已重置\");\n    clearTransient();\n    await load();\n  }catch(e){msg(\"重置失败：\"+e.message);}\n  finally{saving=false;}\n}\nasync function logout(){\n  try{await apiFetch(base+\"/api/logout\",{method:\"POST\",timeout:10000});}catch(e){}\n  location.href=\"/\";\n}\nfunction table(el, head, rows){\n  var cell=function(c){\n    if(c&&typeof c===\"object\"&&c.html)return \"<td>\"+c.html+\"</td>\";\n    return \"<td>\"+esc(c)+\"</td>\";};\n  document.getElementById(el).innerHTML =\n    '<div class=\"table-wrap\" tabindex=\"0\"><table><thead><tr>'+\n    head.map(function(h){return \"<th>\"+esc(h)+\"</th>\"}).join(\"\")+\n    \"</tr></thead><tbody>\"+\n    rows.map(function(r){return \"<tr>\"+r.map(cell).join(\"\")+\"</tr>\"}).join(\"\")+\n    \"</tbody></table></div>\";\n}\nvar okCell=function(t){return{html:'<span class=\"ok\">'+esc(t)+'</span>'}};\nvar badCell=function(t){return{html:'<span class=\"bad\">'+esc(t)+'</span>'}};\nasync function testStreaming(){\n  if(!requireLoaded(\"流媒体测试\"))return;\n  var btn=btnOf(\"testStreaming()\");\n  await runTest(\"streaming\",btn,\"流媒体测试\",async function(signal){\n    var my=nextSeq(\"streaming\");\n    document.getElementById(\"testout\").textContent=\"测试中…\";\n    try{\n      var d=await apiFetch(base+\"/api/test/streaming\",{timeout:30000,signal:signal});\n      if(!isCurrent(\"streaming\",my))return;\n      document.getElementById(\"testout\").textContent=d.scope;\n      table(\"streamtable\",[\"服务\",\"结果\",\"HTTP\",\"延迟\",\"备注\"], d.results.map(function(x){\n        return [x.name, x.ok?okCell(\"可达\"):badCell(\"不可达\"), x.status||\"-\", x.ms+\"ms\", x.note||\"\"];\n      }));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"streaming\",my))\n      document.getElementById(\"testout\").textContent=\"流媒体测试失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function testSpeed(){\n  if(!requireLoaded(\"测速\"))return;\n  var btn=btnOf(\"testSpeed()\");\n  await runTest(\"speed\",btn,\"测速\",async function(signal){\n    var my=nextSeq(\"speed\");\n    document.getElementById(\"testout\").textContent=\"测速中…\";\n    try{\n      var t0=performance.now();\n      var r=await apiFetch(base+\"/api/test/speed?bytes=1048576\",{timeout:30000,signal:signal,raw:true});\n      if(!r.ok)throw ApiError(\"测速失败（\"+r.status+\"）\",r.status,\"http\");\n      var buf=await r.arrayBuffer();\n      if(!isCurrent(\"speed\",my))return;\n      var sec=(performance.now()-t0)/1000;\n      document.getElementById(\"testout\").textContent =\n        \"下载 1MB 用时 \"+Math.round(sec*1000)+\"ms，约 \"+(buf.byteLength*8/sec/1e6).toFixed(1)+\" Mbps（浏览器到 Worker）\";\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"speed\",my))\n      document.getElementById(\"testout\").textContent=\"测速失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function previewProxyIp(){\n  if(!requireLoaded(\"ProxyIP 预览\"))return;\n  var out=document.getElementById(\"proxyipout\");\n  var my=nextSeq(\"proxyipPreview\");\n  var payload;\n  try{payload=collect();}catch(e){reportCollectError(e);return;}\n  try{\n    var d=await apiJson(\"/api/proxyip/preview\",payload,{timeout:15000});\n    if(!isCurrent(\"proxyipPreview\",my))return;\n    out.textContent=d.total?(\"预览 \"+d.mode+\"/\"+d.strategy+(d.region?\" · 匹配地区 \"+d.region:\"\")+\" · \"+d.total+\" 个，尝试顺序 \"+d.attempts.join(\" → \")+\"（未保存）\"):\"预览：ProxyIP 已关闭（未保存）\";\n  }catch(e){if(isCurrent(\"proxyipPreview\",my))out.textContent=\"预览失败：\"+e.message;}\n}\nasync function testProxyIp(){\n  if(!requireLoaded(\"ProxyIP 测试\"))return;\n  var btn=btnOf(\"testProxyIp()\");\n  await runTest(\"proxyip\",btn,\"ProxyIP 测试\",async function(signal){\n    var my=nextSeq(\"proxyip\");\n    document.getElementById(\"proxyipout\").textContent=\"测试中…\";\n    var payload;\n    try{payload=collect();}catch(e){reportCollectError(e);return;}\n    try{\n      var d=await apiJson(\"/api/test/proxyip\",payload,{timeout:30000,signal:signal});\n      if(!isCurrent(\"proxyip\",my))return;\n      document.getElementById(\"proxyipout\").textContent =\n        d.total ? ((d.mode||\"\")+\"/\"+(d.strategy||\"\")+\" 可用 \"+d.available+\"/\"+d.total+\"，尝试顺序 \"+(d.order||[]).slice(0,3).join(\" → \")) : \"ProxyIP 已关闭或未配置\";\n      if(d.results && d.results.length) table(\"proxyiptable\",[\"地址\",\"地区\",\"结果\",\"延迟\",\"备注\"],\n        d.results.map(function(x){return [x.address,x.region||\"-\",\n          x.ok?okCell(\"可用\"):badCell(\"不可用\"),x.ms+\"ms\",x.note||x.remark||\"\"]}));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"proxyip\",my))\n      document.getElementById(\"proxyipout\").textContent=\"ProxyIP 测试失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function testEch(){\n  if(!requireLoaded(\"ECH 检测\"))return;\n  var btn=btnOf(\"testEch()\");\n  await runTest(\"ech\",btn,\"ECH 检测\",async function(signal){\n    var my=nextSeq(\"ech\");\n    document.getElementById(\"echout\").textContent=\"检测中…\";\n    try{\n      var d=await apiFetch(base+\"/api/test/ech\",{timeout:30000,signal:signal});\n      if(!isCurrent(\"ech\",my))return;\n      document.getElementById(\"echout\").textContent=d.status;\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"ech\",my))\n      document.getElementById(\"echout\").textContent=\"ECH 检测失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function testSources(){\n  if(!requireLoaded(\"优选池统计\"))return;\n  var btn=btnOf(\"testSources()\");\n  await runTest(\"sources\",btn,\"优选池统计\",async function(signal){\n    var my=nextSeq(\"sources\");\n    document.getElementById(\"sourcesout\").textContent=\"汇聚中…\";\n    try{\n      var d=await apiFetch(base+\"/api/test/sources\",{timeout:30000,signal:signal});\n      if(!isCurrent(\"sources\",my))return;\n      document.getElementById(\"sourcesout\").textContent=\"优选池共 \"+d.pool+\" 个（去重后）\";\n      table(\"sourcestable\",[\"来源\",\"状态\",\"条数\",\"新增\"], (d.stats||[]).map(function(x){\n        return [x.url, x.ok?okCell(\"正常\"):badCell(x.error||\"失败\"), x.total||0, x.added||0];\n      }));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"sources\",my))\n      document.getElementById(\"sourcesout\").textContent=\"优选池统计失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nfunction applyFx(on){\n  var reduced=false;\n  try{reduced=matchMedia(\"(prefers-reduced-motion: reduce)\").matches}catch(e){}\n  if(reduced)on=false;\n  document.body.classList.toggle(\"fx-off\",!on);var b=document.getElementById(\"fxBtn\");if(b){b.textContent=\"动效：\"+(on?\"开\":\"关\");b.classList.toggle(\"fx-on\",on);b.setAttribute(\"aria-pressed\",on?\"true\":\"false\");}if(window.__cfpulseFxSet)window.__cfpulseFxSet(on);try{localStorage.setItem(\"cfpulseFx\",on?\"on\":\"off\")}catch(e){}}\nfunction toggleFx(){applyFx(document.body.classList.contains(\"fx-off\"));}\nasync function testLatency(){\n  if(!requireLoaded(\"延迟测试\"))return;\n  var btn=btnOf(\"testLatency()\");\n  await runTest(\"latency\",btn,\"延迟测试\",async function(signal){\n    var my=nextSeq(\"latency\");\n    var out=document.getElementById(\"latencyout\"); out.textContent=\"取节点中…\";\n    var payload;\n    try{payload=collect();}catch(e){reportCollectError(e);return;}\n    try{\n      var d=await apiJson(\"/api/nodes/preview\",payload,{timeout:30000,signal:signal});\n      if(!isCurrent(\"latency\",my))return;\n      var seen={},picked=[],per={};\n      (d.nodes||[]).forEach(function(n){\n        var k=n.address+\":\"+n.port; if(seen[k]||n.port===80)return; seen[k]=1;\n        var reg=/HK|香港/.test(n.name)?\"HK\":/JP|日本/.test(n.name)?\"JP\":/SG|新加坡/.test(n.name)?\"SG\":\"其他\";\n        var cap=reg===\"其他\"?3:15; per[reg]=per[reg]||0;\n        if(per[reg]>=cap||picked.length>=54)return; per[reg]++;\n        picked.push({name:n.name,address:n.address,port:n.port,region:reg});\n      });\n      out.textContent=\"浏览器本地测速中（\"+picked.length+\" 个节点）…\";\n      var results=[],idx=0;\n      async function probe(n){\n        var t0=performance.now(),st=\"响应\";\n        try{\n          var ctl=new AbortController(); var to=setTimeout(function(){ctl.abort()},4000);\n          var onAbort=function(){ctl.abort()};\n          signal.addEventListener(\"abort\",onAbort,{once:true});\n          await fetch(\"https://\"+(n.address.indexOf(\":\")>=0?\"[\"+n.address+\"]\":n.address)+\":\"+n.port+\"/cdn-cgi/trace\",\n            {mode:\"no-cors\",cache:\"no-store\",signal:ctl.signal});\n          clearTimeout(to);signal.removeEventListener(\"abort\",onAbort);\n        }catch(e){ st=signal.aborted?\"已取消\":(e&&e.name===\"AbortError\")?\"超时\":\"握手后拒绝\"; }\n        return {region:n.region,name:n.name,address:n.address,port:n.port,ms:Math.round(performance.now()-t0),st:st};\n      }\n      async function worker(){ while(idx<picked.length&&!signal.aborted){ var n=picked[idx++]; results.push(await probe(n)); } }\n      await Promise.all([0,1,2,3,4,5,6,7].map(worker));\n      if(signal.aborted||!isCurrent(\"latency\",my)){out.textContent=\"延迟测试已取消\";return;}\n      results.sort(function(a,b){return a.ms-b.ms});\n      var sums={};\n      results.forEach(function(x){ if(x.st===\"超时\")return;\n        var g=sums[x.region]=sums[x.region]||[]; g.push(x.ms); });\n      var sumTxt=Object.keys(sums).map(function(k){var a=sums[k].sort(function(x,y){return x-y});\n        return k+\" \"+a.length+\"个 最快\"+a[0]+\"ms 中位\"+a[Math.floor(a.length/2)]+\"ms\"}).join(\" · \");\n      out.textContent=\"本地连接计时完成：\"+results.length+\" 个节点\"+(sumTxt?\"；\"+sumTxt:\"\");\n      table(\"latencytable\",[\"地区\",\"节点\",\"地址\",\"状态\",\"连接耗时\"],results.slice(0,40).map(function(x){\n        return [x.region,x.name,x.address+\":\"+x.port,\n          x.st===\"超时\"?badCell(\"超时\"):okCell(x.st),x.ms+\"ms\"];}));\n    }catch(e){if(e.kind!==\"abort\"&&isCurrent(\"latency\",my))out.textContent=\"延迟测试失败：\"+e.message;throw e;}\n  }).catch(function(){});\n}\nasync function copySub(){\n  if(!requireLoaded(\"复制订阅\"))return;\n  await copyText(subUrl(SELCLIENT?SELCLIENT.fmt:\"\"),\"订阅地址已复制\");\n}\nasync function copyClient(c){await copyText(subUrl(c),\"已复制 \"+c+\" 格式订阅地址\")}\ndocument.addEventListener(\"keydown\",function(e){\n  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()===\"s\"){e.preventDefault();save();}\n});\ndocument.addEventListener(\"change\",function(e){\n  syncCarrierIpHints();markDirty();\n});\ndocument.addEventListener(\"input\",function(){markDirty();});\nfunction foldCards(){ return; // no folding: all sections open by default (Lain 2026-12-28)\n  document.querySelectorAll(\".card.advonly\").forEach(function(card){\n    var h=card.querySelector(\"h2\");if(!h)return;\n    var key=(h.querySelector(\"[data-i18n]\")||{}).getAttribute?\n      h.querySelector(\"[data-i18n]\").getAttribute(\"data-i18n\"):\"\";\n    var d=document.createElement(\"details\");\n    d.className=card.className+\" fold\";d.dataset.foldKey=key;\n    var sum=document.createElement(\"summary\");\n    sum.setAttribute(\"aria-label\",(h.textContent||\"\").trim());\n    Array.prototype.slice.call(h.childNodes).forEach(function(n){sum.appendChild(n)});\n    d.appendChild(sum);\n    Array.prototype.slice.call(card.childNodes).forEach(function(n){if(n!==h)d.appendChild(n)});\n    card.parentNode.replaceChild(d,card);\n    var saved=null;\n    try{saved=localStorage.getItem(\"cfpulseFold:\"+key)}catch(e){}\n    if(saved===\"1\")d.open=true;\n    d.addEventListener(\"toggle\",function(){\n      try{localStorage.setItem(\"cfpulseFold:\"+key,d.open?\"1\":\"0\")}catch(e){}\n    });\n  });\n}\nfunction toggleFolds(open){if(open&&!document.body.classList.contains(\"advanced\")){msg(\"标准 · 高级已隐藏，切进阶查看\");return;}document.querySelectorAll(\"details.fold\").forEach(function(d){d.open=!!open});}\nfunction syncNavInert(){\n  var nav=document.getElementById(\"hudNav\");if(!nav)return;\n  var closedMobile=window.innerWidth<=1100&&\n    !document.body.classList.contains(\"nav-open\");\n  if(closedMobile){nav.setAttribute(\"inert\",\"\");\n    nav.setAttribute(\"aria-hidden\",\"true\");}\n  else{nav.removeAttribute(\"inert\");nav.removeAttribute(\"aria-hidden\");}\n}\nfunction toggleNav(){\n  var open=document.body.classList.toggle(\"nav-open\");\n  syncNavInert();\n  var b=document.getElementById(\"navBtn\");\n  if(b)b.setAttribute(\"aria-expanded\",open?\"true\":\"false\");\n  if(open){var first=document.querySelector(\".hud-rail nav .hud-nav:not([hidden])\");\n    if(first)first.focus();}\n}\nfunction closeNav(refocus){\n  var was=document.body.classList.contains(\"nav-open\");\n  document.body.classList.remove(\"nav-open\");\n  syncNavInert();\n  var b=document.getElementById(\"navBtn\");\n  if(b)b.setAttribute(\"aria-expanded\",\"false\");\n  if(was&&refocus&&b)b.focus();\n}\ndocument.addEventListener(\"keydown\",function(e){\n  if(e.key===\"Escape\"&&document.body.classList.contains(\"nav-open\"))closeNav(true);\n  if(e.key===\"Tab\"&&document.body.classList.contains(\"nav-open\")&&window.innerWidth<=1100){\n    var items=[].slice.call(document.querySelectorAll(\n      \".hud-rail nav button:not([hidden]),#navBtn\")).filter(function(x){return x.offsetParent!==null});\n    if(!items.length)return;\n    var first=items[0],last=items[items.length-1];\n    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}\n    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}\n  }\n});\nwindow.addEventListener(\"resize\",function(){\n  if(window.innerWidth>1100)closeNav();syncNavInert();});\nfunction hudGo(k,btn){\n  closeNav();\n  var el=document.querySelector('.card [data-i18n=\"'+k+'\"],details.fold [data-i18n=\"'+k+'\"]');\n  if(!el){msg(\"找不到该区块\");return;}\n  var c=el.closest('.card,details.fold')||el;\n  if((c.classList.contains('adv')||c.classList.contains('advonly'))&&\n     !document.body.classList.contains('advanced')){\n    msg('标准 · 高级已隐藏，切进阶查看');return;}\n  if(c.tagName==='DETAILS')c.open=true;\n  var reduced=false;\n  try{reduced=matchMedia(\"(prefers-reduced-motion: reduce)\").matches}catch(e){}\n  c.scrollIntoView({behavior:reduced?\"auto\":\"smooth\",block:\"start\"});\n  document.querySelectorAll('.hud-nav').forEach(function(n){\n    n.classList.remove('on');n.removeAttribute(\"aria-current\");});\n  if(btn){btn.classList.add('on');btn.setAttribute(\"aria-current\",\"true\");}\n  var head=c.querySelector(\"h2,summary\");\n  if(head){head.setAttribute(\"tabindex\",\"-1\");head.focus({preventScroll:true});}\n}\nfunction initScrollSpy(){\n  if(!window.IntersectionObserver)return;\n  var map={};\n  document.querySelectorAll(\".hud-nav\").forEach(function(b){\n    var sp=b.querySelector(\"[data-i18n]\");\n    if(sp)map[sp.getAttribute(\"data-i18n\")]=b;});\n  var obs=new IntersectionObserver(function(entries){\n    entries.forEach(function(en){\n      if(!en.isIntersecting)return;\n      var sp=en.target.querySelector(\"[data-i18n]\");if(!sp)return;\n      var btn=map[sp.getAttribute(\"data-i18n\")];if(!btn||btn.hidden)return;\n      document.querySelectorAll(\".hud-nav\").forEach(function(n){\n        n.classList.toggle(\"on\",n===btn);\n        if(n===btn)n.setAttribute(\"aria-current\",\"true\");\n        else n.removeAttribute(\"aria-current\");});\n    });\n  },{rootMargin:\"-20% 0px -65% 0px\"});\n  document.querySelectorAll(\"#stack>.card,#stack>details.fold\")\n    .forEach(function(c){obs.observe(c)});\n  window.__cfpulseSpy=obs;\n}\n/* multi-tab mode sync: other tab saved a mode -> follow it */\nwindow.addEventListener(\"storage\",function(e){\n  if(e.key===\"panelMode\"&&e.newValue&&e.newValue!==currentMode&&loaded){\n    cfg.panelMode=e.newValue;setMode(e.newValue);\n  }\n});\nif(window.BroadcastChannel){\n  try{var _bc=new BroadcastChannel(\"cfpulse-mode\");\n    _bc.onmessage=function(e){\n      if(e.data&&e.data!==currentMode&&loaded){cfg.panelMode=e.data;setMode(e.data);}};\n  }catch(e){}\n}\ndocument.querySelectorAll(\"label:not([for])\").forEach(function(l){\n  if(l.querySelector(\"input,select,textarea\"))return;\n  var n=l.nextElementSibling;\n  if(n&&/^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName)&&n.id)l.htmlFor=n.id;\n});\nsyncNavInert();\nfoldCards();\ntry{applyFx(localStorage.getItem(\"cfpulseFx\")!==\"off\")}catch(e){applyFx(true)}\nsetGate(false);\nrenumber();\ninitScrollSpy();\nload().catch(function(e){msg(\"加载失败：\"+e.message)});\n</script><script>(function(){function wrap(root){var els=(root.querySelectorAll?root.querySelectorAll(\"label,legend,h2,.ob-title,button\"):[]);els.forEach(function(el){if(el.closest(\".note,code,pre,select,textarea\"))return;Array.prototype.slice.call(el.childNodes).forEach(function(n){if(n.nodeType!==3||!/[（(][^）)]+[）)]/.test(n.textContent))return;var frag=document.createDocumentFragment();n.textContent.split(/([（(][^）)]+[）)])/g).forEach(function(part){if(!part)return;if(/^[（(][^）)]+[）)]$/.test(part)){var sp=document.createElement(\"span\");sp.className=\"paren-note\";sp.textContent=part;frag.appendChild(sp)}else frag.appendChild(document.createTextNode(part))});el.replaceChild(frag,n)})})}wrap(document);new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){if(n.nodeType===1)wrap(n.parentElement||document)})})}).observe(document.body,{childList:true,subtree:true})})();</script></body></html>\n".replaceAll("__CFPULSE_VERSION__", CFPULSE_VERSION).replace("</body>", PANEL_EXTRA + FX_SNIPPET + "</body>");
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -6850,7 +7509,7 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
         proxyIpFirst: proxyIps.length ? proxyIps[0].ip + ":" + proxyIps[0].port : "",
         echEnabled: cfg.echEnabled,
         echConfigLength: echCache.configLength,
-        ech: cfg.echEnabled ? "已启用 · " + (cfg.echMode === "dynamic" ? "动态" : "静态") + " · " + echCache.status : "未启用",
+        ech: cfg.echEnabled ? "已启用" : "未启用",
         chainProfileIds: [...parseChainProfiles(cfg).keys()],
         proxyIpTxt: { enabled: Boolean(cfg.proxyIpTxtEnabled),
           mode: cfg.proxyIpTxtMode,
@@ -6912,7 +7571,7 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
   }
   if (sub === "/api/test/streaming" && request.method === "GET") {
     const results = await Promise.all(STREAMING_TARGETS.map(probeUrl));
-    return jsonResp({ scope: "Worker 出口连通性（非客户端节点路径，不保证解锁）", results });
+    return jsonResp({ scope: "Worker 出口连通性（非客户端节点路径，不保证连通）", results });
   }
   if ((sub === "/api/test/proxyip" && (request.method === "GET" || request.method === "POST")) ||
       (sub === "/api/proxyip/preview" && request.method === "POST")) {
@@ -7005,12 +7664,16 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
     try { saved = await kv.get(CONFIG_KEY, "json"); }
     catch (e) { return jsonResp({ error: "KV 读取失败，未保存（防覆盖整份配置）" }, 502); }
     if (!saved || typeof saved !== "object") saved = {};
+    if (saved.defaultsVersion == null &&
+        Object.keys(saved).every((k) => k === "customIps"))
+      saved.defaultsVersion = 22; // fresh partial config, not legacy
     saved.customIps = customIps;
     // Do NOT bump defaultsVersion here: AE only appends custom IPs,
     // it must not whitewash an old config past the one-time
     // migrations (ECH/ALPN/cap fixes) that only a panel save, where
     // the user sees the values, is allowed to end.
-    await kv.put(CONFIG_KEY, JSON.stringify(saved));
+    const putErr = await kvPutConfig(kv, saved);
+    if (putErr) return putErr;
     sourceCache = { timestamp: 0, key: "", items: [], stats: [] };
      cfgGeneration++; subBodyCache.clear();cfgCache = { key: "", cfg: null, expiresAt: 0 };
     return jsonResp({ ok: true, ae: true, added, totalCustom: existing.length });
@@ -7067,8 +7730,9 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
       // migrations (AE/config-save guard the same way): keep the
       // stored version so load-time corrections still apply.
       merged.defaultsVersion = prev.defaultsVersion != null
-        ? prev.defaultsVersion : 19;
-      await kv.put(CONFIG_KEY, JSON.stringify(merged));
+        ? prev.defaultsVersion : 22;
+      const putErr = await kvPutConfig(kv, merged);
+    if (putErr) return putErr;
        cfgGeneration++; subBodyCache.clear();cfgCache = { key: "", cfg: null, expiresAt: 0 };
       Object.assign(cfg, merged);
       cfg._cfgRev = await cfgRevOf(merged);
@@ -7141,8 +7805,9 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
     if (prev.trojanPassword && !merged.trojanPassword)
       merged.trojanPassword = prev.trojanPassword;
     merged.defaultsVersion = prev.defaultsVersion != null
-      ? prev.defaultsVersion : 19;
-    await kv.put(CONFIG_KEY, JSON.stringify(merged));
+      ? prev.defaultsVersion : 22;
+    const putErr = await kvPutConfig(kv, merged);
+    if (putErr) return putErr;
     cfgGeneration++; subBodyCache.clear();
     cfgCache = { key: "", cfg: null, expiresAt: 0 };
     Object.assign(cfg, merged);
@@ -7166,8 +7831,16 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
     try { prev = await kv.get(CONFIG_KEY, "json"); }
     catch (e) { return jsonResp({ error: "KV 读取失败，未保存模式" }, 502); }
     if (!prev || typeof prev !== "object") prev = {};
+    // Fresh instance: a panelMode-only config must not look like a
+    // pre-v2 legacy config to load-time migrations (it forced the
+    // 999 cap, 2026-12-28). Old configs with real fields keep
+    // their version so one-time migrations still apply.
+    if (prev.defaultsVersion == null &&
+        Object.keys(prev).every((k) => k === "panelMode"))
+      prev.defaultsVersion = 22;
     prev.panelMode = mode;
-    await kv.put(CONFIG_KEY, JSON.stringify(prev));
+    const putErr = await kvPutConfig(kv, prev);
+    if (putErr) return putErr;
     cfgGeneration++; cfgCache = { key: "", cfg: null, expiresAt: 0 };
     return jsonResp({ ok: true, panelMode: mode,
       cfgRev: await cfgRevOf(prev) });
@@ -7221,11 +7894,11 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
     if (typeof input.httpConnectProxy === "string" &&
         input.httpConnectProxy.includes("\u2022\u2022\u2022") &&
         input.httpConnectProxy !== maskSocks5(prev.httpConnectProxy || cfg.httpConnectProxy || ""))
-      return jsonResp({ error: "HTTP CONNECT 代理含掩码残留，请填完整连接串后保存" }, 400);
+      return jsonResp({ error: "HTTP CONNECT 出站含掩码残留，请填完整连接串后保存" }, 400);
     if (typeof input.chainProfiles === "string" &&
         input.chainProfiles.includes("\u2022\u2022\u2022") &&
         input.chainProfiles !== maskChainProfiles(prev.chainProfiles || cfg.chainProfiles || ""))
-      return jsonResp({ error: "链式代理档案含掩码残留，请填完整档案后保存" }, 400);
+      return jsonResp({ error: "家宽链式档案含掩码残留，请填完整档案后保存" }, 400);
     if (typeof input.subSignSecret === "string" &&
         input.subSignSecret.includes("\u2022\u2022\u2022") &&
         input.subSignSecret !== "\u2022\u2022\u2022")
@@ -7248,6 +7921,11 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
     const merged = isDiffSave
       ? Object.assign({}, sanitizeConfig(prev, cfg), migrated, clean)
       : Object.assign({}, migrated, sanitizeConfig(prev, cfg), clean);
+    // Admin credential fields change ONLY via /api/admin/pass:
+    // stored values always win over a stale isolate's cfg, or a
+    // diff save wipes the passcode hash + strict flag (2026-12-28).
+    for (const k of ["adminPassHash","adminPassSalt","adminSessionVer","adminStrict"])
+      if (k in prev) merged[k] = prev[k];
     // Migration corrections must still win over an old stored
     // config (partial save must not whitewash/revive unsafe old
     // values), unless this save explicitly sets the field.
@@ -7283,6 +7961,9 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
     }
     if (input.clearTrojanPassword === true && !clean.trojanPassword) merged.trojanPassword = ""; // new password in same save wins over a stale clear tick
     merged.wsPath = cfg.wsPath; // effective path only; WSPATH fixes, else fixed root
+    if (cfg.uuid && String(merged.subPath || "").toLowerCase() === ("/" + cfg.uuid + "/sub").toLowerCase()) merged.subPath = "";
+    if (merged.enableSubAlias && !merged.subPath)
+      return jsonResp({ error: "启用公开别名前先填写公开别名订阅路径" }, 400);
     const adminPrefix = "/" + cfg.uuid;
     for (const k of ["wsPath", "xhttpPath", "subPath"]) {
       const v = String(merged[k] || "").toLowerCase();
@@ -7298,8 +7979,9 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
       return jsonResp({ error: "wsPath 不能位于 xhttpPath 前缀下" }, 400);
     merged.includeDomainNode = merged.includeNative;
     merged.includePreferred = merged.includePreferredIp;
-    merged.defaultsVersion = 19; // panel save ends one-time migrations
-    await kv.put(CONFIG_KEY, JSON.stringify(merged));
+    merged.defaultsVersion = 22; // panel save ends one-time migrations
+    const putErr = await kvPutConfig(kv, merged);
+    if (putErr) return putErr;
     sourceCache = { timestamp: 0, key: "", items: [], stats: [] };
      cfgGeneration++; subBodyCache.clear();cfgCache = { key: "", cfg: null, expiresAt: 0 };
     const newCfg = Object.assign({}, cfg, merged);
@@ -7320,8 +8002,10 @@ async function handleAdmin(request, env, cfg, url, adminBase) {
                  adminSessionVer: prev.adminSessionVer || 0,
                  adminStrict: Boolean(prev.adminStrict) };
     } catch (e) { return jsonResp({ error: "KV 读取失败，未重置" }, 502); }
-    if (keep) await kv.put(CONFIG_KEY, JSON.stringify(keep));
-    else await kv.delete(CONFIG_KEY);
+    if (keep) { const putErr = await kvPutConfig(kv, keep);
+      if (putErr) return putErr; }
+    else { try { await kv.delete(CONFIG_KEY); }
+      catch (e) { return jsonResp({ error: "KV 删除失败，未重置" }, 502); } }
     sourceCache = { timestamp: 0, key: "", items: [], stats: [] };
      cfgGeneration++; subBodyCache.clear();cfgCache = { key: "", cfg: null, expiresAt: 0 };
     return jsonResp({ ok: true });
@@ -7376,11 +8060,11 @@ body{font-family:var(--font-ui);font-size:15px;line-height:1.68;letter-spacing:.
 .gate{font-size:16px;font-weight:580;line-height:1.78;letter-spacing:.018em}
 input,button{font-family:var(--font-ui)}
 input{font-size:14.5px;letter-spacing:.01em}
-input::placeholder{font-family:var(--font-ui);font-size:13px;letter-spacing:.012em;color:#819eba}
+input::placeholder{font-family:var(--font-ui);font-size:14.5px;letter-spacing:.012em;color:#819eba}
 button{font-weight:720;letter-spacing:.14em}
 #err{line-height:1.65;letter-spacing:.012em}
 ::selection{background:rgba(34,211,238,.34);color:#fff}
-@media(max-width:640px){.gate{font-size:15px;line-height:1.72}input{font-size:16px}input::placeholder{font-size:12.5px}}
+@media(max-width:640px){.gate{font-size:15px;line-height:1.72}input{font-size:16px}input::placeholder{font-size:16px}}
 /* GATE SPECTACLE v23: sesame double-door frame, scan sweep, opening animation */
 @keyframes gateSweep{0%{transform:translateX(-130%) skewX(-18deg)}55%,100%{transform:translateX(240%) skewX(-18deg)}}
 @keyframes gatePulse{0%,100%{box-shadow:0 0 18px rgba(34,211,238,.35),inset 0 0 12px rgba(34,211,238,.18)}50%{box-shadow:0 0 34px rgba(34,211,238,.75),inset 0 0 20px rgba(34,211,238,.35)}}
@@ -7543,6 +8227,11 @@ export default {
   // updates never block on source fetches. No-op without KV
   // still warms the isolate cache.
   async scheduled(event, env, ctx) {
+    // KV write budget: */20 cron x2 instances exhausted the
+    // 1000/day free write quota. Full round every 40 min
+    // (skip the :20 tick); pool KV fresh window is 50 min.
+    const tickMin = new Date(event.scheduledTime || Date.now()).getUTCMinutes();
+    if (tickMin === 20) { logEvent("cron_skip_kv_budget", { tickMin }); return; }
     const cfg = await loadConfig(env, new URL("https://localhost/"));
     // KV degraded: env defaults must not refresh/clean the pool
     // into KV (wrong sources/SNI would pollute the saved cache)
@@ -7551,7 +8240,7 @@ export default {
       logEvent("cron_config_degraded", { source: cfg._configSource || "env" });
       return;
     }
-    if (cfg.cfipCount > 0 && cfg.preferredMode !== "off" && cfg.preferredMode !== "random")
+    if (cfg.preferredMode !== "off" && cfg.preferredMode !== "random")
       ctx.waitUntil(getAggregatedPreferred(cfg, ctx, true)
         .then(async (r) => {
           logEvent('cron_pool', { items: r && r.items ? r.items.length : 0 });
@@ -7635,11 +8324,36 @@ export default {
       const pair = new WebSocketPair();
       const early = decodeEarlyDataEntry(request, cfg);
       handleWebSocket(pair[1], cfg, early ? early.bytes : null, ctx, cfgReady);
-      return new Response(null, { status: 101, webSocket: pair[0] });
+      // Echo the early-data subprotocol in the 101: Mihomo/Clash
+      // requires the server to select one of the offered
+      // subprotocols and drops the connection when none is
+      // returned (Xray/v2rayN tolerates the omission, which is
+      // why the same node worked there but failed in Clash).
+      const resp101 = { status: 101, webSocket: pair[0] };
+      const offered = String(request.headers.get("sec-websocket-protocol") || "")
+        .split(",").map((x) => x.trim()).filter(Boolean)[0];
+      const echoProto = (early && early.protocol) || offered;
+      if (echoProto) resp101.headers = { "Sec-WebSocket-Protocol": echoProto };
+      return new Response(null, resp101);
     }
 
     const envUuid = String(env.UUID || "").trim().toLowerCase();
     const pathNorm0 = url.pathname.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
+    // Public health check for the deployer: CORS-readable so the
+    // deploy tool can read the real status code from the user's
+    // browser. A 522 propagation error page has no CORS header
+    // and a 5xx status, so it can never be mistaken for ready.
+    // Returns no config, no version, nothing identifying.
+    if (pathNorm0 === "/healthz") {
+      return new Response(request.method === "HEAD" ? null : "ok", {
+        status: 200,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store"
+        }
+      });
+    }
     const fastPath = pathNorm0 === "/sub" ||
       (envUuid && pathNorm0.toLowerCase() === "/" + envUuid + "/sub");
     // First-update latency: start the deterministic fast-bundle
@@ -7671,7 +8385,7 @@ export default {
     const pathNorm = url.pathname.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
     const isUuidSubPath = pathNorm.toLowerCase() ===
       ("/" + cfg.uuid + "/sub").toLowerCase() ||
-      (cfg.enableSubAlias && pathNorm === cfg.subPath.replace(/\/{2,}/g, "/").replace(/\/+$/, ""));
+      (cfg.enableSubAlias && cfg.subPath && pathNorm === cfg.subPath.replace(/\/{2,}/g, "/").replace(/\/+$/, ""));
     // Signed-token subscription (decoupled from UUID): only when
     // explicitly enabled; verified below before serving. The
     // existing UUID path is never affected by this branch.
@@ -7687,7 +8401,7 @@ export default {
         pathNorm.toLowerCase().startsWith("/" + cfg.uuid + "/api/")))
       return jsonResp({ error: "KV 读取失败，管理入口暂关闭" }, 503);
     if (pathNorm === "/admin" || pathNorm.startsWith("/admin/")) {
-      if (!hasAdminPass(cfg))
+      if (!adminStrictOn(cfg))
         return new Response("Not Found", { status: 404,
           headers: { "cache-control": "no-store" } });
       if (request.headers.get("x-admin-key")) {
@@ -7769,7 +8483,7 @@ export default {
             headers: {
               "content-type": home.contentType,
               "cache-control": "no-store",
-              "profile-update-interval": String(cfg.updateInterval || 24),
+              "profile-update-interval": String(cfg.updateInterval || 3),
               "profile-title": "base64:" + btoa(unescape(
                 encodeURIComponent((cfg.nodeNamePrefix || "CFPulse") + " 家宽"))),
             },
@@ -7778,7 +8492,7 @@ export default {
           return new Response("home chain temporarily unavailable",
             { status: 503, headers: { "cache-control": "no-store",
               "retry-after": "60",
-              "profile-update-interval": String(cfg.updateInterval || 24) } });
+              "profile-update-interval": String(cfg.updateInterval || 3) } });
         }
       }
       // CFBox mode is the default subscription (2026-12-27):
@@ -7787,7 +8501,7 @@ export default {
       // the legacy builder below and never affect the default.
       const explicitClient = CLIENT_ALIASES[
         String(url.searchParams.get("client") || "").toLowerCase()];
-      if (cfg.cfboxSubMode !== false && (!explicitClient || explicitClient === "base64")) {
+      if (cfg.cfboxSubMode !== false && ((!explicitClient && (!cfg.client || cfg.client === "base64")) || explicitClient === "base64" || clientFromUa(request.headers.get("user-agent")) === "base64")) { // bare link honors panel default format (item5)
         try {
           const built = await buildCfboxSubscription(cfg, ctx);
           logEvent("sub_served", { mode: "cfbox", nodes: built.nodeCount,
@@ -7799,17 +8513,12 @@ export default {
               "cache-control": "no-store, no-transform",
               "content-length": String(
                 new TextEncoder().encode(built.body).length),
-              "profile-update-interval": "3",
+              "profile-update-interval": String(cfg.updateInterval || 3),
             },
           });
         } catch (err) {
           // Never an empty subscription: native node only.
-          const c = { ...cfg, echEnabled: true, echMode: "dynamic",
-            echDomain: "cloudflare-ech.com",
-            echClientDoh: "https://223.5.5.5/dns-query",
-            fp: "chrome", alpn: "", tlsFragmentEnabled: false,
-            wsEarlyData: true, wsPath: "/",
-            randomPathEnabled: false, chainEnabled: false };
+          const c = cfboxForcedCfg(cfg);
           const native = buildNodeUrl(c, nodeDomain(c), 443,
             cfg.nodeNamePrefix + "-" + nodeDomain(c),
             "vless", "ws", undefined, false);
@@ -7822,7 +8531,7 @@ export default {
               "cache-control": "no-store, no-transform",
               "content-length": String(
                 new TextEncoder().encode(body).length),
-              "profile-update-interval": "3",
+              "profile-update-interval": String(cfg.updateInterval || 3),
             },
           });
         }
@@ -7864,7 +8573,7 @@ export default {
         const fastHit = await subFastPromise;
         if (fastHit && typeof fastHit.body === "string" && fastHit.body &&
             Date.now() < (fastHit.expiresAt || 0) &&
-            (fastHit.cfgRev || "none") === (cfg._cfgRev || "none")) {
+            (fastHit.cfgRev || "none") === (cfg._cfgRev || "none") && fastHit.ver === CFPULSE_VERSION) {
           subHit = { ...fastHit, expiresAt: Date.now() + 120 * 1000 };
           if (subCacheKey) {
             if (subBodyCache.size > 16) subBodyCache.clear();
@@ -7934,7 +8643,7 @@ export default {
         if (wanted && wanted !== "base64") {
           return new Response("subscription temporarily unavailable", { status: 503,
             headers: { "cache-control": "no-store", "retry-after": "60",
-              "profile-update-interval": String(cfg.updateInterval || 24) } });
+              "profile-update-interval": String(cfg.updateInterval || 3) } });
         }
         const native = buildNodeUrl(cfg, nodeDomain(cfg), 443,
           cfg.nodeNamePrefix + "-" + nodeDomain(cfg), "vless", "ws", undefined,
@@ -7986,7 +8695,7 @@ export default {
         headers: {
           "content-type": contentType,
           "cache-control": "no-store, no-transform",
-          "profile-update-interval": String(cfg.updateInterval || 24),
+          "profile-update-interval": String(cfg.updateInterval || 3),
           "profile-title": "base64:" + btoa(unescape(encodeURIComponent(cfg.nodeNamePrefix || "CFPulse"))),
         },
       });
@@ -8017,7 +8726,7 @@ export default {
         given = String(body.passcode || body.uuid || "").trim();
       } catch (err) {}
       // Independent admin passcode first: session cookie + /admin.
-      if (await checkAdminPass(cfg, given)) {
+      if (adminStrictOn(cfg) && await checkAdminPass(cfg, given)) {
         const token = await makeAdminSession(cfg);
         return new Response(JSON.stringify({ ok: true, redirect: "/admin" }), {
           status: 200,
@@ -8043,7 +8752,7 @@ export default {
       // update times out) fills/refreshes the KV cache, so the
       // next subscription fetch answers from cache in <1s
       // instead of blocking on 28 source fetches.
-      if (ctx && ctx.waitUntil && cfg.cfipCount > 0 && cfg.preferredMode !== "off")
+      if (ctx && ctx.waitUntil && cfg.preferredMode !== "off")
         ctx.waitUntil(getAggregatedPreferred(cfg, ctx).catch(() => {}));
       return new Response(LOGIN_HTML, {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",

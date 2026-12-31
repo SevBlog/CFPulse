@@ -105,7 +105,7 @@ async function deployWorker(accountId, name, code, uuid, adminSecret, kvId, upda
     const i = bindings.findIndex(x => x.name === b.name);
     if (i >= 0) bindings[i] = b; else bindings.push(b);
   };
-  if (uuid) upsert({ type: "secret_text", name: "UUID", text: uuid });
+  if (uuid) upsert({ type: "plain_text", name: "UUID", text: uuid });
   if (adminSecret) upsert({ type: "secret_text", name: "ADMIN_SECRET", text: adminSecret });
   if (kvId) upsert({ type: "kv_namespace", name: "KV", namespace_id: kvId });
   const form = new FormData();
@@ -117,7 +117,7 @@ async function deployWorker(accountId, name, code, uuid, adminSecret, kvId, upda
   })], { type: "application/json" }), "metadata.json");
   form.append("worker.js", new Blob([code], { type: "application/javascript+module" }), "worker.js");
   await cf(`/accounts/${accountId}/workers/scripts/${encodeURIComponent(name)}`, { method: "PUT", body: form });
-  log("Worker 已上传，UUID/ADMIN_SECRET 为 Secret，KV 绑定名为 KV");
+  log("Worker 已上传，UUID 为文本变量（后台可见）、ADMIN_SECRET 为 Secret，KV 绑定名为 KV");
   await cf(`/accounts/${accountId}/workers/scripts/${encodeURIComponent(name)}/schedules`, {
     method: "PUT", body: [{ cron: "*/20 * * * *" }]
   });
@@ -157,7 +157,7 @@ async function deployPages(accountId, name, code, uuid, adminSecret, kvId) {
     const old = current[env] || {};
     const envVars = { ...(old.env_vars || {}) };
     const kvNamespaces = { ...(old.kv_namespaces || {}) };
-    if (uuid) envVars.UUID = { type: "secret_text", value: uuid };
+    if (uuid) envVars.UUID = { type: "plain_text", value: uuid };
     if (adminSecret) envVars.ADMIN_SECRET = { type: "secret_text", value: adminSecret };
     if (kvId) kvNamespaces.KV = { namespace_id: kvId };
     return { ...old, compatibility_date: COMPATIBILITY_DATE, compatibility_flags: ["nodejs_compat"], env_vars: envVars, kv_namespaces: kvNamespaces };
@@ -169,7 +169,7 @@ async function deployPages(accountId, name, code, uuid, adminSecret, kvId) {
   const hash = createHash("md5").update(code).digest("hex");
   const form = new FormData();
   form.append("_worker.js", new Blob([code], { type: "application/javascript" }), "_worker.js");
-  form.append("manifest", JSON.stringify({ "/_worker.js": hash }));
+  form.append("manifest", JSON.stringify({})); // _worker.js is form-field attachment only (advanced mode), never in asset manifest
   form.append("branch", "main");
   form.append("commit_dirty", "true");
   await cf(`/accounts/${accountId}/pages/projects/${encodeURIComponent(name)}/deployments`, { method: "POST", body: form });
