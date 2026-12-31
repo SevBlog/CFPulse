@@ -1,6 +1,6 @@
 # CFPulse
 
-![Version](https://img.shields.io/badge/version-v1.3.11-blue)
+![Version](https://img.shields.io/badge/version-v1.3.13-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/SevBlog/CFPulse?style=social)](https://github.com/SevBlog/CFPulse)
@@ -64,7 +64,7 @@ flowchart LR
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
 
-当前版本：**v1.3.11**
+当前版本：**v1.3.13**
 
 ## 部署方式怎么选
 
@@ -410,7 +410,7 @@ npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 
 **进阶模式**展开完整控制：
 
-- 节点池：上限留空为全量不限（也可填正整数封顶、填 0 同样全量不限），亚太优先填满、北美欧洲中转不超过 25%、其他地区不超过 10%，空位由官方随机优选补满；汇聚源是主力，兜底源只在池子不够时才抓。
+- 节点池：上限留空或填 0 为质量过滤后全量（也可填正整数封顶），亚太优先填满、北美欧洲中转不超过 25%、其他地区不超过 10%，空位由官方随机优选补满；汇聚源是主力，兜底源只在池子不够时才抓。
 - 连接形态：ECH 默认开启并注入全部 TLS 节点，统一订阅形态固定 path=/?ed=2048、fp=chrome、无 TLS 分片；ProxyIP 就近匹配，SOCKS5 兜底可选。
 - 优选源、兜底源、自定义优选域名和地区配额全部可调，保存即生效。
 - 路径配置、出站签名、高级控制、网络测试和系统状态一应俱全。
@@ -516,7 +516,7 @@ CFPulse 内置链式家宽订阅，面向 Clash Verge Rev（Mihomo 内核）：�
 | `SUB_TOKEN` | 订阅访问令牌 |
 | `SUB_SIGN_SECRET` | 签名订阅密钥 |
 | `CFIP_URL` | 兜底优选源 URL |
-| `CFIP_COUNT` | 节点上限；留空=全量不限，正整数=按填的上限，`0`=全量不限 |
+| `CFIP_COUNT` | 节点上限；留空或 `0`=质量过滤后全量，正整数=按填的上限封顶 |
 | `GENERATOR_URL` | 优选订阅生成器地址；别名 `SUB` |
 | `PROXYIP` | ProxyIP 列表；不填用预置列表 |
 | `SOCKS5` | SOCKS5 出站，格式 `host:port[:user:pass]` |
