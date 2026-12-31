@@ -1,6 +1,6 @@
 # CFPulse
 
-![Version](https://img.shields.io/badge/version-v1.3.5-blue)
+![Version](https://img.shields.io/badge/version-v1.3.6-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/SevBlog/CFPulse?style=social)](https://github.com/SevBlog/CFPulse)
@@ -56,7 +56,7 @@ flowchart LR
 | --- | --- |
 | 部署 | Workers / Pages 双形态，云端一键部署、AI 智能部署、页面部署、命令行部署全覆盖 |
 | 节点池 | 多来源优选 IP / 域名汇聚去重，亚太优先、北美欧洲次之、其他地区兜底，地区配额不靠堆数量 |
-| 订阅 | VLESS、Trojan、xhttp 多协议统一管理，Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 一键复制 |
+| 订阅 | 统一订阅固定 VLESS+WS+TLS（VLESS 锁定开启；Trojan/xhttp 仅旧构建器下发），Clash / Mihomo、Surge、Sing-Box、Loon、Quantumult X、V2Ray 一键复制 |
 | 面板 | 中文 HUD 界面，标准 / 进阶双模式，左侧导航、手机自适应、配置保存即生效 |
 | 安全 | 隐藏订阅入口、独立管理口令、严格模式，订阅泄露不等于面板失守 |
 | 更新 | 云端一键部署工具每次部署自动读取 CFPulse GitHub 最新源码，更新项目不丢 KV 配置和变量 |
@@ -64,7 +64,7 @@ flowchart LR
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
 
-当前版本：**v1.3.5**
+当前版本：**v1.3.6**
 
 ## 部署方式怎么选
 
@@ -297,6 +297,9 @@ npx wrangler kv namespace create cfpulse-kv
 [[kv_namespaces]]
 binding = "KV"
 id = "你的 KV Namespace ID"
+
+[vars]
+UUID = "你的 UUID（必填，文本变量，后台可见；可用在线 UUID 生成器生成）"
 ```
 
 先部署一次创建 Worker，再设置变量，最后重新部署使变量生效（UUID 用文本变量、后台可见；ADMIN_SECRET 用 Secret）：
@@ -358,6 +361,9 @@ compatibility_flags = ["nodejs_compat"]
 [[kv_namespaces]]
 binding = "KV"
 id = "你的 KV Namespace ID"
+
+[vars]
+UUID = "你的 UUID（必填，文本变量，后台可见；可用在线 UUID 生成器生成）"
 ```
 
 首次部署：
@@ -370,7 +376,7 @@ npx wrangler pages secret put ADMIN_SECRET --project-name cfpulse-pages
 npx wrangler pages deploy dist --project-name cfpulse-pages --branch main
 ```
 
-如果 Pages 项目已经存在，不要重复执行 `pages project create`。`ADMIN_SECRET` 可选；不需要时跳过对应命令。
+如果 Pages 项目已经存在，不要重复执行 `pages project create`。`ADMIN_SECRET` 可选；不需要时跳过对应命令。`UUID` 必填，写在上面 `wrangler.toml` 的 `[vars]` 里（文本变量，后台可见，忘记可查），缺了部署后会报 UUID 未设置。
 
 更新 Pages 版：把最新 `worker.js` 重新复制为 `cfpulse-pages/dist/_worker.js`，然后执行：
 
