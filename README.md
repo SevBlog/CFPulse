@@ -1,6 +1,6 @@
 # CFPulse
 
-![Version](https://img.shields.io/badge/version-v1.3.6-blue)
+![Version](https://img.shields.io/badge/version-v1.3.7-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2F%20Pages-orange)
 [![GitHub stars](https://img.shields.io/github/stars/SevBlog/CFPulse?style=social)](https://github.com/SevBlog/CFPulse)
@@ -64,7 +64,7 @@ flowchart LR
 
 **一句话：别人给你一条订阅，CFPulse 给你一整套订阅系统。**
 
-当前版本：**v1.3.6**
+当前版本：**v1.3.7**
 
 ## 部署方式怎么选
 
